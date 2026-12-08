@@ -1,0 +1,38 @@
+[2J[H
+[1;35mClean Your Mac[0m
+
+[0;38;5;244m◎ Use --dry-run to preview, --whitelist to manage protected paths[0m
+[0;35m➤[0m System caches need sudo. [0;32mEnter[0m continue, [0;38;5;244mSpace[0m skip:  [0;38;5;244mSkipped[0m
+
+[?25l[1;34m⚙[0m Intel | Free space: 63.55GB
+[1;34m✓[0m Whitelist: 20 core + 1 custom patterns active
+
+[1;35m➤ User essentials[0m
+[2K  [1;34m⠖[0m Scanning caches...[2K  [1;34m⠲[0m Cleaning...[2K  [0;32m✓[0m User app cache[0m · [0;32m303KB[0m
+
+[1;35m➤ App caches[0m
+[2K  [1;34m⠖[0m Scanning app caches...[2K[1A[2K[1;35m➤ Browsers[0m
+[1A[2K[1;35m➤ Cloud & Office[0m
+[1A[2K[1;35m➤ Developer tools[0m
+[2K  [1;34m⠖[0m Cleaning pip cache...  [1;34m⠲[0m Cleaning pip cache...  [1;34m⠴[0m Cleaning pip cache...  [1;34m⠦[0m Cleaning pip cache...  [1;34m⠖[0m Cleaning pip cache...  [1;34m⠲[0m Cleaning pip cache...  [1;34m⠴[0m Cleaning pip cache...  [1;34m⠦[0m Cleaning pip cache...  [1;34m⠖[0m Cleaning pip cache...  [1;34m⠲[0m Cleaning pip cache...  [1;34m⠴[0m Cleaning pip cache...[2K  [0;32m✓[0m pip cache
+  [0;38;5;244m⊙[0m Docker unused data · review with docker system df
+[2K  [1;34m⠖[0m Searching project caches...[2K
+[1;35m➤ Apps & utilities[0m
+[2K  [1;34m⠖[0m Scanning apps...  [1;34m⠲[0m Scanning apps...  [1;34m⠴[0m Scanning apps...  [1;34m⠦[0m Scanning apps...[2K[1A[2K[1;35m➤ Virtualization[0m
+[1A[2K[1;35m➤ Application Support[0m
+  [0;38;5;244m◎[0m Skipped: No permission to access Application Support
+
+[1;35m➤ App leftovers[0m
+[2K  [1;34m⠖[0m Scanning installed apps...[2K[2K  [1;34m⠖[0m Scanning orphaned app resources...[2K[1A[2K[1;35m➤ Device backups & firmware[0m
+[1A[2K[1;35m➤ Time Machine[0m
+[1A[2K[1;35m➤ Large files[0m
+[2K  [1;34m⠖[0m Scanning large files...  [1;34m⠲[0m Scanning large files...[2K[1A[2K[1;35m➤ Project artifacts[0m
+[2K  [1;34m⠖[0m Scanning project artifacts...[2K[1A[2K[1A[2K
+
+======================================================================
+[1;34mCleanup complete[0m
+Tracked cleanup: [0;32m303KB[0m | Items cleaned: 1
+Free space: 63.55GB (+295KB)
+======================================================================
+
+[?25h[?25h

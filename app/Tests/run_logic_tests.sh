@@ -20,6 +20,7 @@ swiftc -O -o "$OUT_DIR/logic_tests" \
     "$SRC/CommandRunner.swift" \
     "$SRC/Engine.swift" \
     "$SRC/TextUtils.swift" \
-    "$SRC/CleanPreview.swift"
+    "$SRC/CleanPreview.swift" \
+    "$SRC/CleanRun.swift"
 
 "$OUT_DIR/logic_tests" "$ROOT_DIR"

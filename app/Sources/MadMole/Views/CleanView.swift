@@ -12,7 +12,7 @@ struct CleanView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(page: .clean) {
-                if case .loaded = store.phase {
+                if case .loaded = store.phase, model.cleanRun.phase == .idle {
                     Button {
                         startScan()
                     } label: {
@@ -23,7 +23,12 @@ struct CleanView: View {
                     Button("Ayrıntılı tarama (hız ölçümü)") {
                         store.scan(verbose: true)
                     }
-                    .disabled(store.isScanning)
+                    .disabled(store.isScanning || model.cleanRun.isRunning)
+                    Button("Terminalde temizle (gelişmiş)") {
+                        startCleanInTerminal()
+                    }
+                    .disabled(store.isScanning || model.cleanRun.isRunning)
+                    .help("Temizliği eskisi gibi terminal penceresinde, motorun kendi ekranıyla çalıştırır; işaretini kaldırdığınız öğeler burada dikkate alınmaz")
                     Divider()
                     Button("Korunan yolları düzenle…") {
                         model.runInTerminal(title: "Korunan Yollar", subtitle: "Temizlikte asla dokunulmayacak yolları seçin",
@@ -42,50 +47,12 @@ struct CleanView: View {
             }
             .padding(24)
 
-            switch store.phase {
-            case .idle:
-                HeroPrompt(
-                    page: .clean,
-                    title: "Mac'inizi tarayın",
-                    message: "Önce hiçbir şeyi silmeden bir önizleme yapılır. Ne kadar yer açılacağını ve nelerin silineceğini gördükten sonra karar verirsiniz.",
-                    bullets: [
-                        "Uygulama ve tarayıcı önbellekleri, loglar, geçici dosyalar",
-                        "Geliştirici araçlarının yeniden oluşturulabilir önbellekleri",
-                        "Kaldırılmış uygulamalardan kalan artıklar",
-                        "Korunan yollar ve sistem dosyaları asla silinmez",
-                    ]
-                ) {
-                    Button {
-                        startScan()
-                    } label: {
-                        Label("Taramayı Başlat", systemImage: "magnifyingglass")
-                    }
-                    .buttonStyle(GradientButtonStyle(tint: Page.clean.tint))
-                    .keyboardShortcut(.defaultAction)
+            if model.cleanRun.phase != .idle {
+                CleanRunView(run: model.cleanRun) {
+                    model.cleanRun.reset()
                 }
-            case .scanning where store.sectionsTotal > 0:
-                liveScan
-            case .scanning:
-                WorkingPanel(title: "Temizlenebilir dosyalar aranıyor…", detail: store.lastLine,
-                             tint: Page.clean.tint, startedAt: store.startedAt,
-                             lastActivity: store.lastActivity,
-                             note: "İlk tarama, uygulama ve geliştirici aracı sayısına göre birkaç dakika sürebilir.",
-                             onRestartVerbose: {
-                                 store.cancel()
-                                 store.scan(verbose: true)
-                             }) {
-                    store.cancel()
-                }
-            case let .failed(message):
-                VStack(spacing: 16) {
-                    ErrorBanner(message: message) { store.scan() }
-                    Spacer()
-                }
-                .padding(.horizontal, 24)
-            case .loaded:
-                if let preview = store.preview {
-                    results(preview)
-                }
+            } else {
+                pageContent
             }
         }
         .confirmationDialog("Tam Disk Erişimi kapalı", isPresented: $confirmScanWithoutAccess) {
@@ -99,7 +66,64 @@ struct CleanView: View {
             Button("Temizliği Başlat") { startClean() }
             Button("Vazgeç", role: .cancel) {}
         } message: {
-            Text("Temizlik terminal penceresinde çalışır. Sistem önbellekleri için yönetici izni isteyebilir; isterseniz Boşluk tuşuyla bu adımı atlayabilirsiniz.")
+            Text(confirmMessage)
+        }
+    }
+
+    private var confirmMessage: String {
+        var text = "Seçili öğeler kalıcı olarak silinir (Çöp'e gitmez). Sistem önbellekleri için yönetici izni istenebilir; isterseniz o adımı atlayabilirsiniz."
+        if !store.unticked.isEmpty {
+            text += " İşaretini kaldırdığınız \(store.unticked.count) öğe ve onları içeren klasörler bu sefer korunur."
+        }
+        return text
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        switch store.phase {
+        case .idle:
+            HeroPrompt(
+                page: .clean,
+                title: "Mac'inizi tarayın",
+                message: "Önce hiçbir şeyi silmeden bir önizleme yapılır. Ne kadar yer açılacağını ve nelerin silineceğini gördükten sonra karar verirsiniz.",
+                bullets: [
+                    "Uygulama ve tarayıcı önbellekleri, loglar, geçici dosyalar",
+                    "Geliştirici araçlarının yeniden oluşturulabilir önbellekleri",
+                    "Kaldırılmış uygulamalardan kalan artıklar",
+                    "Korunan yollar ve sistem dosyaları asla silinmez",
+                ]
+            ) {
+                Button {
+                    startScan()
+                } label: {
+                    Label("Taramayı Başlat", systemImage: "magnifyingglass")
+                }
+                .buttonStyle(GradientButtonStyle(tint: Page.clean.tint))
+                .keyboardShortcut(.defaultAction)
+            }
+        case .scanning where store.sectionsTotal > 0:
+            liveScan
+        case .scanning:
+            WorkingPanel(title: "Temizlenebilir dosyalar aranıyor…", detail: store.lastLine,
+                         tint: Page.clean.tint, startedAt: store.startedAt,
+                         lastActivity: store.lastActivity,
+                         note: "İlk tarama, uygulama ve geliştirici aracı sayısına göre birkaç dakika sürebilir.",
+                         onRestartVerbose: {
+                             store.cancel()
+                             store.scan(verbose: true)
+                         }) {
+                store.cancel()
+            }
+        case let .failed(message):
+            VStack(spacing: 16) {
+                ErrorBanner(message: message) { store.scan() }
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+        case .loaded:
+            if let preview = store.preview {
+                results(preview)
+            }
         }
     }
 
@@ -226,13 +250,14 @@ struct CleanView: View {
                         .foregroundStyle(Page.clean.tint)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Açılabilecek alan")
+                    Text(store.unticked.isEmpty ? "Açılabilecek alan" : "Seçilenlerle açılacak alan")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Text(TextUtils.formatBytes(preview.totalBytes) + (preview.hasUnknownSizes ? "+" : ""))
+                    Text(TextUtils.formatBytes(preview.selectedBytes(unticked: store.unticked)) + (preview.hasUnknownSizes ? "+" : ""))
                         .font(.system(size: 38, weight: .heavy, design: .rounded))
                         .foregroundStyle(LinearGradient(colors: [Page.clean.tint, Theme.blue], startPoint: .leading, endPoint: .trailing))
-                    Text("\(preview.sections.count) kategori · \(preview.totalItems) öğe"
+                    Text("\(preview.sections.count) kategori · \(preview.selectedItems(unticked: store.unticked)) öğe"
+                        + (store.unticked.isEmpty ? "" : " · \(store.unticked.count) öğe korunacak (toplam \(TextUtils.formatBytes(preview.totalBytes)))")
                         + (store.lastScan.map { " · " + $0.formatted(date: .omitted, time: .shortened) + " taraması" } ?? ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -252,6 +277,14 @@ struct CleanView: View {
                     }
                     .buttonStyle(GradientButtonStyle(tint: Page.clean.tint))
                     .keyboardShortcut(.defaultAction)
+                    .disabled(preview.selectedItems(unticked: store.unticked) == 0)
+                    if !store.unticked.isEmpty {
+                        Button("Tümünü seç") {
+                            store.setTicked(true, preview.sections.flatMap(\.items))
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
                     Button(expanded.count == preview.sections.count ? "Tümünü daralt" : "Tümünü genişlet") {
                         withAnimation {
                             if expanded.count == preview.sections.count {
@@ -303,44 +336,63 @@ struct CleanView: View {
     private func sectionCard(_ section: CleanPreview.Section, maxBytes: Int64) -> some View {
         let isOpen = expanded.contains(section.id)
         let style = CleanSectionStyle.style(for: section.name)
+        let tickedCount = section.items.filter { store.isTicked($0) }.count
+        let selectable = store.isScanning == false && store.phase.isLoaded
         return VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    if isOpen { expanded.remove(section.id) } else { expanded.insert(section.id) }
+            HStack(spacing: 0) {
+                if selectable {
+                    Toggle(isOn: Binding(
+                        get: { tickedCount > 0 },
+                        set: { store.setTicked($0, section.items) }
+                    )) { EmptyView() }
+                        .toggleStyle(.checkbox)
+                        .labelsHidden()
+                        .padding(.leading, 12)
+                        .help(tickedCount == section.items.count ? "Bu bölümün hiçbir öğesini temizleme" : "Bu bölümün tüm öğelerini temizle")
                 }
-            } label: {
-                HStack(spacing: 12) {
-                    IconTile(symbol: style.symbol, tint: style.tint, size: 32)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(CleanSectionStyle.title(for: section.name))
-                            .font(.system(size: 14, weight: .semibold))
-                            .help(section.name)
-                        CapsuleBar(fraction: Double(section.countedBytes) / Double(max(maxBytes, 1)), tint: style.tint, height: 5)
-                            .frame(maxWidth: 260)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if isOpen { expanded.remove(section.id) } else { expanded.insert(section.id) }
                     }
-                    Spacer()
-                    Text("\(section.countedItems) öğe")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(TextUtils.formatBytes(section.countedBytes))
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .frame(minWidth: 80, alignment: .trailing)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                } label: {
+                    HStack(spacing: 12) {
+                        IconTile(symbol: style.symbol, tint: style.tint, size: 32)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(CleanSectionStyle.title(for: section.name))
+                                .font(.system(size: 14, weight: .semibold))
+                                .help(section.name)
+                            CapsuleBar(fraction: Double(section.countedBytes) / Double(max(maxBytes, 1)), tint: style.tint, height: 5)
+                                .frame(maxWidth: 260)
+                        }
+                        Spacer()
+                        Text(tickedCount == section.items.count ? "\(section.countedItems) öğe" : "\(tickedCount)/\(section.items.count) seçili")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(TextUtils.formatBytes(store.unticked.isEmpty ? section.countedBytes : section.selectedBytes(unticked: store.unticked)))
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .frame(minWidth: 80, alignment: .trailing)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    }
+                    .padding(12)
+                    .contentShape(Rectangle())
                 }
-                .padding(12)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             if isOpen {
                 Divider().padding(.horizontal, 12)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(section.items) { item in
-                        CleanItemRow(item: item)
+                        CleanItemRow(
+                            item: item,
+                            selectable: selectable,
+                            ticked: store.isTicked(item),
+                            keptByFolder: store.isTicked(item) && CleanPreview.isKept(item.path, by: store.unticked)
+                        ) { store.setTicked($0, [item]) }
                     }
                 }
                 .padding(.vertical, 6)
@@ -363,6 +415,13 @@ struct CleanView: View {
     }
 
     private func startClean() {
+        guard let preview = store.preview else { return }
+        model.cleanRun.start(unticked: store.unticked, plannedSections: preview.sections.map(\.name)) { _ in
+            store.scan()
+        }
+    }
+
+    private func startCleanInTerminal() {
         model.runInTerminal(
             title: "Temizlik",
             subtitle: "Mole önbellekleri, logları ve geçici dosyaları temizliyor",
@@ -376,18 +435,37 @@ struct CleanView: View {
 
 private struct CleanItemRow: View {
     let item: CleanPreview.Item
+    var selectable = false
+    var ticked = true
+    /// Ticked, but inside or around an unticked row, so the engine keeps it.
+    var keptByFolder = false
+    var onToggle: ((Bool) -> Void)?
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 10) {
+            if selectable {
+                Toggle(isOn: Binding(get: { ticked }, set: { onToggle?($0) })) { EmptyView() }
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+            }
             FileIcon(path: item.path, size: 18)
+                .opacity(ticked ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 1) {
                 Text(TextUtils.abbreviatePath(item.path))
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(item.path)
-                if let parent = item.coveredBy {
+                if !ticked {
+                    Text("Bu sefer korunacak")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.orange)
+                } else if keptByFolder {
+                    Text("Korunacak: işaretini kaldırdığınız bir öğeyi içeriyor ya da onun içinde")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.orange)
+                } else if let parent = item.coveredBy {
                     Text("Üst klasörde sayıldı: \(TextUtils.abbreviatePath(parent))")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -412,7 +490,8 @@ private struct CleanItemRow: View {
             }
             Text(item.sizeBytes.map { TextUtils.formatBytes($0) } ?? "bilinmiyor")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(item.coveredBy == nil ? Color.primary : Color.secondary)
+                .foregroundStyle(item.coveredBy == nil && ticked && !keptByFolder ? Color.primary : Color.secondary)
+                .strikethrough(!ticked || keptByFolder)
                 .monospacedDigit()
                 .frame(minWidth: 70, alignment: .trailing)
         }

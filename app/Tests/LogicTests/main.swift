@@ -395,5 +395,161 @@ await test("a partial list parses like the final one") {
     expect(preview.sections[1].countedBytes == 0, "the child counts under its parent")
 }
 
+// MARK: - Cleanup in the hidden terminal
+
+await test("cleanup output: sections, admin question, password and summary") {
+    var parser = CleanRunParser()
+    var events: [CleanRunParser.Event] = []
+    let esc = "\u{1B}"
+    events += parser.feed("\(esc)[2J\(esc)[H\n\(esc)[0;35mClean Your Mac\(esc)[0m\n\n")
+    // The question waits on an unfinished line.
+    events += parser.feed("\(esc)[0;35m➤\(esc)[0m System caches need sudo. \(esc)[0;32mEnter\(esc)[0m continue, \(esc)[0;90mSpace\(esc)[0m skip: ")
+    expect(events == [.prompt(.systemAccess)], "question \(events)")
+    events = []
+    // A repeated read of the same open question is not reported twice.
+    events += parser.feed("")
+    expect(events.isEmpty, "no repeat \(events)")
+    parser.answered()
+    events += parser.feed("\r\(esc)[K\(esc)[0;35m➤\(esc)[0m System cleanup requires admin access\nPassword:")
+    expect(events == [.prompt(.password(retry: false))], "password \(events)")
+    parser.answered()
+    events = []
+    events += parser.feed("\nSorry, try again.\nPassword:")
+    expect(events == [.prompt(.password(retry: true))], "retry \(events)")
+    parser.answered()
+    events = []
+    events += parser.feed("\n\(esc)[0;32m✓\(esc)[0m Admin access granted\n\n")
+    events += parser.feed("\n\(esc)[1;35m➤ User essentials\(esc)[0m\n  \(esc)[0;32m✓\(esc)[0m User app cache\r\(esc)[K  ⠋ Cleaning...\r\(esc)[K  ✓ Logs\n")
+    events += parser.feed("\n➤ App caches\n")
+    events += parser.feed("\n======================================================================\n\(esc)[0;34mCleanup complete\(esc)[0m\nTracked cleanup: \(esc)[0;31m20.36GB\(esc)[0m | Items cleaned: 7106\nFree space: 67.33GB (+27.67GB)\n======================================================================\n")
+    let summary = CleanRunParser.Summary(heading: "Cleanup complete", cleanedText: "20.36GB",
+                                         cleanedBytes: TextUtils.parseSize("20.36GB"), itemsCleaned: 7106,
+                                         freeSpace: "67.33GB", freeSpaceChange: "+27.67GB", notes: [])
+    expect(events == [.admin(.granted), .section("User essentials"), .section("App caches"), .summary(summary)], "\(events)")
+    expect(summary.succeeded, "succeeded")
+    expect(parser.recentLines.contains("✓ Logs"), "the spinner line keeps its last text: \(parser.recentLines)")
+}
+
+await test("cleanup output: skipped admin access and a cancelled run") {
+    var parser = CleanRunParser()
+    var events = parser.feed("➤ System caches need sudo. Enter continue, Space skip: ")
+    parser.answered()
+    events += parser.feed(" Skipped\n\n➤ Browsers\n")
+    events += parser.feed("======================================================================\nCleanup cancelled\nCancelled: clean_browsers timed out (exit 124). Remaining cleanup was skipped.\nFree space: 40.00GB\n======================================================================\n")
+    expect(events.count == 4, "\(events)")
+    expect(events[0] == .prompt(.systemAccess), "\(events)")
+    expect(events[1] == .admin(.skipped), "\(events)")
+    expect(events[2] == .section("Browsers"), "\(events)")
+    if case let .summary(summary) = events[3] {
+        expect(!summary.succeeded, "a cancelled run is not a success")
+        expect(summary.cleanedText == nil && summary.freeSpace == "40.00GB" && summary.freeSpaceChange == nil, "\(summary)")
+        expect(summary.notes.first?.hasPrefix("Cancelled: clean_browsers") == true, "\(summary.notes)")
+    } else {
+        expect(false, "no summary")
+    }
+    expect(!CleanRunParser.Summary(heading: "Cleanup incomplete").succeeded, "incomplete is no success")
+}
+
+await test("cleanup output read from a real terminal, which ends lines with CR LF") {
+    var parser = CleanRunParser()
+    var events = parser.feed("\r\n➤ User essentials\r\n  ✓ Logs\r\n")
+    events += parser.feed("➤ System caches need sudo. Enter continue, Space skip: ")
+    parser.answered()
+    events += parser.feed(" Skipped\r\n\r\n")
+    events += parser.feed("======================================================================\r\nCleanup complete\r\nTracked cleanup: 1.20GB | Items cleaned: 3\r\nFree space: 10.00GB (+1.20GB)\r\n======================================================================\r\n")
+    expect(events.count == 4, "\(events)")
+    expect(events.first == .section("User essentials"), "\(events)")
+    expect(events.contains(.admin(.skipped)), "\(events)")
+    if case let .summary(summary) = events.last {
+        expect(summary.cleanedText == "1.20GB" && summary.itemsCleaned == 3 && summary.freeSpaceChange == "+1.20GB", "\(summary)")
+    } else {
+        expect(false, "no summary: \(events)")
+    }
+    expect(parser.recentLines.contains("✓ Logs"), "\(parser.recentLines)")
+    expect(CleanRunParser.visibleText("  ✓ User app cache\r\u{1B}[K  ⠋ Cleaning...\r\u{1B}[K  ✓ Logs\r") == "  ✓ Logs", "spinner line")
+}
+
+await test("a recorded engine cleanup in a terminal reads back, whatever the read sizes") {
+    let fixture = repository.appendingPathComponent("app/Tests/LogicTests/fixtures/clean_tty_skip.txt")
+    let bytes = Array(try Data(contentsOf: fixture))
+    for step in [1, 7, 64, 4096] {
+        var parser = CleanRunParser()
+        var stream = UTF8Stream()
+        var events: [CleanRunParser.Event] = []
+        var offset = 0
+        while offset < bytes.count {
+            let end = min(offset + step, bytes.count)
+            let new = parser.feed(stream.decode(bytes[offset..<end]))
+            events += new
+            if new.contains(.prompt(.systemAccess)) { parser.answered() }
+            offset = end
+        }
+        let sections = events.compactMap { event -> String? in
+            if case let .section(name) = event { return name }
+            return nil
+        }
+        expect(sections.first == "User essentials" && sections.last == "Project artifacts" && sections.count == 13, "step \(step): \(sections)")
+        // Read back from a recording, the answer can arrive in the same read
+        // as the question; a live run always waits for it.
+        expect(events.filter { $0 == .prompt(.systemAccess) }.count <= 1, "step \(step): one question at most")
+        expect(events.contains(.admin(.skipped)), "step \(step): skipped")
+        let summaries = events.compactMap { event -> CleanRunParser.Summary? in
+            if case let .summary(summary) = event { return summary }
+            return nil
+        }
+        expect(summaries.count == 1, "step \(step): \(summaries)")
+        if let summary = summaries.first {
+            expect(summary.succeeded && summary.cleanedText == "303KB" && summary.itemsCleaned == 1, "step \(step): \(summary)")
+            expect(summary.freeSpaceChange == "+295KB", "step \(step): \(summary)")
+        }
+    }
+}
+
+await test("cleanup output: a question line is never a section") {
+    var parser = CleanRunParser()
+    let events = parser.feed("➤ System cleanup requires admin access\n➤ Enter your credentials:\n➤ Something new\n➤ Large files\n")
+    expect(events == [.section("Large files")], "\(events)")
+}
+
+await test("waitpid statuses decode to exit codes") {
+    expect(CleanRunParser.exitCode(fromWaitStatus: 0) == 0, "0")
+    expect(CleanRunParser.exitCode(fromWaitStatus: 130 << 8) == 130, "130")
+    expect(CleanRunParser.exitCode(fromWaitStatus: 15) == nil, "signal")
+}
+
+await test("unticked rows keep themselves, their contents and their folders") {
+    func item(_ path: String, _ kb: Int64, under parent: String? = nil) -> CleanPreview.Item {
+        CleanPreview.Item(path: path, sizeBytes: kb * 1024, itemCount: 1, coveredBy: parent)
+    }
+    let caches = "/Users/a/Library/Caches"
+    let preview = CleanPreview(sections: [
+        CleanPreview.Section(name: "User essentials", items: [
+            item("\(caches)/Google", 400),
+            item("\(caches)/Other", 100),
+        ]),
+        CleanPreview.Section(name: "Browsers", items: [
+            item("\(caches)/Google/Chrome/Cache", 300, under: "\(caches)/Google"),
+            item("\(caches)/Google/Chrome/Code Cache", 50, under: "\(caches)/Google"),
+        ]),
+    ], generatedAt: nil)
+    expect(preview.selectedBytes(unticked: []) == 500 * 1024, "all ticked")
+    // Unticking a row inside Google keeps the whole Google folder; its other
+    // measured child is then cleaned on its own.
+    let unticked: Set<String> = ["\(caches)/Google/Chrome/Cache"]
+    expect(CleanPreview.isKept("\(caches)/Google", by: unticked), "the folder that holds it")
+    expect(CleanPreview.isKept("\(caches)/Google/Chrome/Cache/f", by: unticked), "its contents")
+    expect(!CleanPreview.isKept("\(caches)/Google/Chrome/Cache2", by: unticked), "a sibling with the same prefix")
+    expect(preview.selectedBytes(unticked: unticked) == 150 * 1024, "\(preview.selectedBytes(unticked: unticked) / 1024)")
+    expect(preview.selectedItems(unticked: unticked) == 2, "\(preview.selectedItems(unticked: unticked))")
+}
+
+await test("split UTF-8 survives two reads") {
+    var stream = UTF8Stream()
+    let bytes = Array("➤ Uygulama önbellekleri".utf8)
+    let first = stream.decode(bytes[0..<2])
+    let second = stream.decode(bytes[2...])
+    expect(first + second == "➤ Uygulama önbellekleri", "\(first)|\(second)")
+}
+
 print(failures == 0 ? "\nAll logic tests passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

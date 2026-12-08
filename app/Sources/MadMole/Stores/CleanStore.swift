@@ -12,6 +12,11 @@ final class CleanStore {
         case scanning
         case loaded
         case failed(String)
+
+        var isLoaded: Bool {
+            if case .loaded = self { return true }
+            return false
+        }
     }
 
     private(set) var phase: Phase = .idle
@@ -50,6 +55,21 @@ final class CleanStore {
     private(set) var sectionsTotal = 0
     private(set) var livePreview: CleanPreview?
     private var liveDone = 0
+
+    /// Preview rows the user unticked. The next cleanup keeps them (and the
+    /// folders that hold them); a new scan starts with everything ticked.
+    private(set) var unticked: Set<String> = []
+
+    func isTicked(_ item: CleanPreview.Item) -> Bool {
+        !unticked.contains(item.path)
+    }
+
+    func setTicked(_ ticked: Bool, _ items: [CleanPreview.Item]) {
+        for item in items {
+            if ticked { unticked.remove(item.path) } else { unticked.insert(item.path) }
+        }
+    }
+
     var console: ConsoleLog?
     private var task: Task<Void, Never>?
 
@@ -74,6 +94,7 @@ final class CleanStore {
         sectionsTotal = 0
         livePreview = nil
         liveDone = 0
+        unticked = []
         console?.append("mo " + arguments.joined(separator: " "), source: "clean")
         let consoleSink = console?.sink(source: "clean")
         var environment = Engine.environment(terminal: false)

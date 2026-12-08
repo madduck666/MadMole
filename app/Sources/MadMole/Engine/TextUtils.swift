@@ -6,14 +6,17 @@ enum TextUtils {
         options: []
     )
 
+    /// Removes terminal escape sequences only; carriage returns stay.
+    static func stripEscapes(_ text: String) -> String {
+        guard let regex = ansiPattern else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "")
+    }
+
     /// Removes terminal escape sequences and carriage-return redraws so engine
     /// output reads as plain text.
     static func stripANSI(_ text: String) -> String {
-        var value = text
-        if let regex = ansiPattern {
-            let range = NSRange(value.startIndex..., in: value)
-            value = regex.stringByReplacingMatches(in: value, options: [], range: range, withTemplate: "")
-        }
+        var value = stripEscapes(text)
         // A spinner redraws a line with \r; keep only what the line ended as.
         if value.contains("\r") {
             value = value.split(separator: "\r", omittingEmptySubsequences: false).last.map(String.init) ?? value

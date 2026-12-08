@@ -191,6 +191,7 @@ final class AppModel {
 
     let dashboard = DashboardStore()
     let clean = CleanStore()
+    let cleanRun = CleanRunStore()
     let uninstall = UninstallStore()
     let analyze = AnalyzeStore()
     let move = MoveStore()
@@ -208,6 +209,7 @@ final class AppModel {
         }
         self.tools = tools
         clean.console = console
+        cleanRun.console = console
         uninstall.console = console
         analyze.console = console
         move.console = console
