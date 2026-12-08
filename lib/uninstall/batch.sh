@@ -1016,6 +1016,20 @@ readonly MOLE_UNINSTALL_SCAN_PARTIAL=3
 # name it instead of saying "some paths". One per app; reset by the caller.
 _MOLE_UNINSTALL_SCAN_UNREADABLE=""
 
+# Why a same-bundle scan without an unreadable path is partial: the first
+# check that could not finish, in words the preview prints. One per app.
+_MOLE_UNINSTALL_SCAN_DOUBT=""
+
+_uninstall_note_scan_doubt() {
+    [[ -n "$_MOLE_UNINSTALL_SCAN_DOUBT" ]] || _MOLE_UNINSTALL_SCAN_DOUBT="$1"
+}
+
+# Seconds the receipt walk gets once per batch, before the per-app scans.
+MOLE_UNINSTALL_RECEIPT_WARM_SEC="${MOLE_UNINSTALL_RECEIPT_WARM_SEC:-90}"
+# Set when that walk ran out of time, so the per-app scans do not each repeat
+# the same cold walk within their smaller budget and time out again.
+_MOLE_UNINSTALL_RECEIPTS_TIMED_OUT=false
+
 # Prints the path from the first "find: <path>: Permission denied" (or
 # "Operation not permitted") line of a find error file, ignoring the
 # timeout-backend preamble. Returns 1 when no such line exists.
@@ -1199,11 +1213,39 @@ _uninstall_live_sibling_record() {
     printf '%s:%s:%s\n' "$encoded_path" "$app_identity" "$info_identity"
 }
 
+# Receipt enumeration is machine-wide and the same for every selected app, but
+# each app's same-bundle scan gives it only part of a 60 s budget. On a Mac with
+# many large receipts every app then timed out on the same cold walk, and each
+# preview said "Shared leftovers kept" without a reason. One longer walk per
+# batch fills the receipt cache (written only for a complete walk, keyed by the
+# receipt list and mtimes), so the per-app scans read it at once. A walk that
+# still runs out of time leaves the per-app verdict partial, as before.
+_uninstall_warm_pkg_receipts() {
+    _MOLE_UNINSTALL_RECEIPTS_TIMED_OUT=false
+    declare -f pkg_receipt_nonstandard_app_paths > /dev/null 2>&1 || return 0
+    local warm_rc=0
+    MOLE_PKG_RECEIPT_LIST_TIMEOUT="$MOLE_TIMEOUT_MEDIUM_PROBE_SEC" \
+        MOLE_PKG_RECEIPT_SCAN_TIMEOUT="$MOLE_UNINSTALL_RECEIPT_WARM_SEC" \
+        pkg_receipt_nonstandard_app_paths --require-complete > /dev/null 2>&1 || warm_rc=$?
+    if mole_rc_timeout "$warm_rc"; then
+        _MOLE_UNINSTALL_RECEIPTS_TIMED_OUT=true
+        debug_log "Package receipt walk ran out of its ${MOLE_UNINSTALL_RECEIPT_WARM_SEC}s batch budget"
+        return 0
+    fi
+    if mole_rc_signal "$warm_rc"; then
+        return "$warm_rc"
+    fi
+    return 0
+}
+
 _uninstall_materialize_complete_pkg_apps() {
     local output_file="$1"
     local deadline_seconds="$2"
     : > "$output_file" || return 2
     declare -f pkg_receipt_nonstandard_app_paths > /dev/null 2>&1 || return 2
+    # The batch walk already ran out of time on these receipts; this smaller
+    # budget would too. Same verdict, without the wait.
+    [[ "$_MOLE_UNINSTALL_RECEIPTS_TIMED_OUT" != true ]] || return 124
 
     local remaining=""
     local remaining_rc=0
@@ -1385,6 +1427,7 @@ uninstall_live_bundle_has_other_install() {
     _MOLE_UNINSTALL_LIVE_SIBLING_FINGERPRINT=""
     _MOLE_UNINSTALL_LIVE_SIBLING_PATHS=()
     _MOLE_UNINSTALL_SCAN_UNREADABLE=""
+    _MOLE_UNINSTALL_SCAN_DOUBT=""
     mole_is_reverse_dns_bundle_id "$bundle_id" || return 1
 
     local deadline_seconds=$((SECONDS + (2 * MOLE_TIMEOUT_DISK_VERIFY_SEC)))
@@ -1410,6 +1453,7 @@ uninstall_live_bundle_has_other_install() {
         # doubt as an unreadable path: the receipts we did not reach may name
         # a sibling, so carry the doubt forward instead of ending the run.
         scan_indeterminate=true
+        _uninstall_note_scan_doubt "installer receipt check ran out of time"
     elif [[ $pkg_scan_rc -ne 0 ]]; then
         debug_log "Sibling package receipt scan failed (exit $pkg_scan_rc)"
         rm -f -- "$scan_file" "$pkg_paths_file" 2> /dev/null || true # SAFE: exact tracked temp files created above
@@ -1479,6 +1523,7 @@ uninstall_live_bundle_has_other_install() {
             # An empty glob here would read as "no volumes" and prove absence.
             debug_log "Sibling volumes root cannot be listed: $(mole_terminal_safe_text "$_MOLE_UNINSTALL_LIVE_VOLUMES_ROOT")"
             scan_indeterminate=true
+            _uninstall_note_scan_doubt "cannot list $_MOLE_UNINSTALL_LIVE_VOLUMES_ROOT"
         else
             restore_glob_options=$(shopt -p dotglob nullglob || true)
             shopt -s dotglob nullglob
@@ -1528,6 +1573,11 @@ uninstall_live_bundle_has_other_install() {
             # volume was listed. Keep the roots we did see and carry the
             # doubt forward: absence can no longer be proven from here.
             scan_indeterminate=true
+            if mole_rc_timeout "$volume_scan_rc"; then
+                _uninstall_note_scan_doubt "listing disks ran out of time"
+            else
+                _uninstall_note_scan_doubt "a disk could not be listed"
+            fi
         elif [[ $volume_scan_rc -ne 0 ]]; then
             debug_log "Sibling volume discovery failed (exit $volume_scan_rc)"
             rm -f -- "$volume_roots_file" "$scan_file" 2> /dev/null || true # SAFE: exact tracked temp files created above
@@ -1574,6 +1624,7 @@ uninstall_live_bundle_has_other_install() {
             # find are still real, so keep going and let the doubt decide the
             # verdict at the end rather than discarding the whole scan.
             scan_indeterminate=true
+            _uninstall_note_scan_doubt "could not list every app in $root"
         elif [[ $scan_rc -ne 0 ]]; then
             debug_log "Sibling application root scan failed (exit $scan_rc): $(mole_terminal_safe_text "$root")"
             mole_rc_timeout_or_signal "$scan_rc" && result=$scan_rc || result=2
@@ -1632,6 +1683,7 @@ uninstall_live_bundle_has_other_install() {
     # key press. Signals returned earlier stay untouched.
     if mole_rc_timeout "$result"; then
         result="$MOLE_UNINSTALL_SCAN_PARTIAL"
+        _uninstall_note_scan_doubt "checking other copies ran out of time"
     fi
     return "$result"
 }
@@ -1881,6 +1933,10 @@ _batch_scan_app_details() {
     local _MOLE_BREW_BATCH_LIST_READY=0 _MOLE_BREW_BATCH_LIST="" _MOLE_BREW_BATCH_LIST_RC=0
     local _MOLE_BREW_BATCH_ROOM_READY=0 _MOLE_BREW_BATCH_ROOM_FILE="" _MOLE_BREW_BATCH_ROOM_RC=0
     local inventory_dir="" scan_rc=0
+    if [[ -t 1 ]]; then start_inline_spinner "Reading installer receipts..."; fi
+    _uninstall_warm_pkg_receipts || scan_rc=$?
+    if [[ -t 1 ]]; then stop_inline_spinner; fi
+    [[ $scan_rc -eq 0 ]] || return "$scan_rc"
     local _MOLE_UNINSTALL_DISCOVERY_DEADLINE=$((SECONDS + (2 * MOLE_TIMEOUT_DISK_VERIFY_SEC)))
     if [[ ${#selected_apps[@]} -gt 1 ]] && is_homebrew_available; then
         inventory_dir=$(create_temp_dir) || return 1
@@ -1983,6 +2039,10 @@ _batch_scan_app_details_impl() {
             # Printed with this app's preview, not here: the scan spinner owns
             # this line, and the note belongs next to the plan it explains.
             local unreadable_what="some paths unreadable"
+            if [[ -z "${_MOLE_UNINSTALL_SCAN_UNREADABLE:-}" && -n "${_MOLE_UNINSTALL_SCAN_DOUBT:-}" ]]; then
+                unreadable_what="$(mole_terminal_safe_text "$_MOLE_UNINSTALL_SCAN_DOUBT")"
+                unreadable_what="${unreadable_what//\\/\\\\}"
+            fi
             if [[ -n "${_MOLE_UNINSTALL_SCAN_UNREADABLE:-}" ]]; then
                 # The note is printed with echo -e, so a backslash in the path stays literal.
                 unreadable_what="cannot read $(mole_terminal_safe_text "$_MOLE_UNINSTALL_SCAN_UNREADABLE")"
