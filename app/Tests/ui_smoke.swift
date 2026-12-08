@@ -140,6 +140,24 @@ for _ in 0..<40 {
 }
 guard let window else {
     print("FAIL: MadMole opened no window")
+    if app.isRunning {
+        let windows = (attribute(axApp, kAXWindowsAttribute) as? [AXUIElement])?.count ?? -1
+        print("  the app is still running; accessibility windows: \(windows)")
+        dumpTree(axApp)
+    } else {
+        print("  the app exited: status \(app.terminationStatus), reason \(app.terminationReason == .uncaughtSignal ? "signal" : "exit")")
+    }
+    // A crash report names the failing frame.
+    let reports = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/DiagnosticReports")
+    if let names = try? FileManager.default.contentsOfDirectory(atPath: reports.path) {
+        for name in names where name.hasPrefix("MadMole") {
+            print("--- \(name)")
+            if let text = try? String(contentsOf: reports.appendingPathComponent(name), encoding: .utf8) {
+                print(text.prefix(6000))
+            }
+        }
+    }
     app.terminate()
     exit(1)
 }
