@@ -45,7 +45,10 @@ run_preview() {
     echo "$name: exit $rc, $(perl -e "printf '%.1f', $ended - $started") s"
     local list="$home/.config/mole/clean-list.txt"
     if [[ -f "$list" ]]; then
-        grep -v '^# Mole Cleanup Preview - ' "$list" | sed "s|$home|~|g" > "$WORK/$name.list"
+        # npm writes a debug log named after the moment the scan asked it for
+        # its cache folder; both runs list it, under different timestamps.
+        grep -v '^# Mole Cleanup Preview - ' "$list" | sed -e "s|$home|~|g" \
+            -e 's|/_logs/[0-9TZ_:.-]*-debug-[0-9]*\.log|/_logs/<time>-debug.log|' > "$WORK/$name.list"
     else
         : > "$WORK/$name.list"
     fi
