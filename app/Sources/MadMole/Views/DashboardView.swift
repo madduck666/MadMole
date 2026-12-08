@@ -288,10 +288,10 @@ private struct CleanEstimate: View {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
                         .foregroundStyle(Page.clean.tint)
-                    Text("\(TextUtils.formatBytes(preview.totalBytes))\(preview.hasUnknownSizes ? "+" : "") açılabilir")
+                    Text(Self.estimateText(preview))
                         .font(.callout.weight(.semibold))
                     if let scanned = store.lastScan {
-                        Text("· " + scanned.formatted(date: .omitted, time: .shortened) + " taraması")
+                        Text(Self.scanTime(scanned))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -304,10 +304,25 @@ private struct CleanEstimate: View {
         }
     }
 
+    static func estimateText(_ preview: CleanPreview) -> String {
+        let size: String = TextUtils.formatBytes(preview.totalBytes)
+        let mark: String = preview.hasUnknownSizes ? "+" : ""
+        return "\(size)\(mark) açılabilir"
+    }
+
+    static func scanTime(_ date: Date) -> String {
+        let time: String = date.formatted(date: .omitted, time: .shortened)
+        return "· \(time) taraması"
+    }
+
     private var scanningText: String {
-        let found = store.livePreview.map { " · " + TextUtils.formatBytes($0.totalBytes) + " bulundu" } ?? ""
         guard store.sectionsTotal > 0 else { return "Temizlenebilir alan hesaplanıyor…" }
-        return "Temizlenebilir alan hesaplanıyor: \(store.sectionsFinished)/\(store.sectionsTotal) bölüm" + found
+        var text: String = "Temizlenebilir alan hesaplanıyor: \(store.sectionsFinished)/\(store.sectionsTotal) bölüm"
+        if let live = store.livePreview {
+            let found: String = TextUtils.formatBytes(live.totalBytes)
+            text += " · \(found) bulundu"
+        }
+        return text
     }
 }
 

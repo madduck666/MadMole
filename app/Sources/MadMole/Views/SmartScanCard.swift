@@ -92,7 +92,8 @@ struct SmartScanCard: View {
     private var cleanValue: String? {
         guard let preview = model.clean.preview else { return nil }
         if preview.sections.isEmpty { return "Temiz" }
-        return TextUtils.formatBytes(preview.totalBytes) + (preview.hasUnknownSizes ? "+" : "")
+        let size: String = TextUtils.formatBytes(preview.totalBytes)
+        return preview.hasUnknownSizes ? size + "+" : size
     }
 
     private var leftoversValue: String? {

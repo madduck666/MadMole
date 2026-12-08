@@ -129,6 +129,11 @@ struct CleanView: View {
 
     // MARK: Live scan
 
+    private var runningText: String {
+        let names: [String] = store.runningSections.map { CleanSectionStyle.title(for: $0) }
+        return "Şu an taranıyor: " + names.joined(separator: ", ")
+    }
+
     /// A parallel scan: overall progress, the sections scanning right now,
     /// and the categories found so far, which fill in as sections finish.
     private var liveScan: some View {
@@ -162,7 +167,7 @@ struct CleanView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         if !store.runningSections.isEmpty {
-                            Text("Şu an taranıyor: " + store.runningSections.map(CleanSectionStyle.title(for:)).joined(separator: ", "))
+                            Text(runningText)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
@@ -249,55 +254,84 @@ struct CleanView: View {
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(Page.clean.tint)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(store.unticked.isEmpty ? "Açılabilecek alan" : "Seçilenlerle açılacak alan")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Text(TextUtils.formatBytes(preview.selectedBytes(unticked: store.unticked)) + (preview.hasUnknownSizes ? "+" : ""))
-                        .font(.system(size: 38, weight: .heavy, design: .rounded))
-                        .foregroundStyle(LinearGradient(colors: [Page.clean.tint, Theme.blue], startPoint: .leading, endPoint: .trailing))
-                    Text("\(preview.sections.count) kategori · \(preview.selectedItems(unticked: store.unticked)) öğe"
-                        + (store.unticked.isEmpty ? "" : " · \(store.unticked.count) öğe korunacak (toplam \(TextUtils.formatBytes(preview.totalBytes)))")
-                        + (store.lastScan.map { " · " + $0.formatted(date: .omitted, time: .shortened) + " taraması" } ?? ""))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if !store.systemPreviewIncluded {
-                        Label("Sistem önbellekleri yönetici izni gerektirdiği için önizlemeye dahil değil; temizlik sırasında sorulur.", systemImage: "info.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                summaryText(preview)
                 Spacer()
-                VStack(alignment: .trailing, spacing: 8) {
-                    Button {
-                        confirmClean = true
-                    } label: {
-                        Label("Temizle", systemImage: "trash")
-                            .padding(.horizontal, 6)
-                    }
-                    .buttonStyle(GradientButtonStyle(tint: Page.clean.tint))
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(preview.selectedItems(unticked: store.unticked) == 0)
-                    if !store.unticked.isEmpty {
-                        Button("Tümünü seç") {
-                            store.setTicked(true, preview.sections.flatMap(\.items))
-                        }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
-                    }
-                    Button(expanded.count == preview.sections.count ? "Tümünü daralt" : "Tümünü genişlet") {
-                        withAnimation {
-                            if expanded.count == preview.sections.count {
-                                expanded.removeAll()
-                            } else {
-                                expanded = Set(preview.sections.map(\.id))
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderless)
+                summaryButtons(preview)
+            }
+        }
+    }
+
+    private func summaryHeadline(_ preview: CleanPreview) -> String {
+        let size: String = TextUtils.formatBytes(preview.selectedBytes(unticked: store.unticked))
+        return preview.hasUnknownSizes ? size + "+" : size
+    }
+
+    private func summaryDetail(_ preview: CleanPreview) -> String {
+        let items: Int = preview.selectedItems(unticked: store.unticked)
+        var text: String = "\(preview.sections.count) kategori · \(items) öğe"
+        if !store.unticked.isEmpty {
+            let total: String = TextUtils.formatBytes(preview.totalBytes)
+            text += " · \(store.unticked.count) öğe korunacak (toplam \(total))"
+        }
+        if let scanned = store.lastScan {
+            let time: String = scanned.formatted(date: .omitted, time: .shortened)
+            text += " · " + time + " taraması"
+        }
+        return text
+    }
+
+    private func summaryText(_ preview: CleanPreview) -> some View {
+        let title: String = store.unticked.isEmpty ? "Açılabilecek alan" : "Seçilenlerle açılacak alan"
+        let gradient = LinearGradient(colors: [Page.clean.tint, Theme.blue], startPoint: .leading, endPoint: .trailing)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Text(summaryHeadline(preview))
+                .font(.system(size: 38, weight: .heavy, design: .rounded))
+                .foregroundStyle(gradient)
+            Text(summaryDetail(preview))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !store.systemPreviewIncluded {
+                Label("Sistem önbellekleri yönetici izni gerektirdiği için önizlemeye dahil değil; temizlik sırasında sorulur.", systemImage: "info.circle")
                     .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func summaryButtons(_ preview: CleanPreview) -> some View {
+        let nothingSelected: Bool = preview.selectedItems(unticked: store.unticked) == 0
+        let allOpen: Bool = expanded.count == preview.sections.count
+        return VStack(alignment: .trailing, spacing: 8) {
+            Button {
+                confirmClean = true
+            } label: {
+                Label("Temizle", systemImage: "trash")
+                    .padding(.horizontal, 6)
+            }
+            .buttonStyle(GradientButtonStyle(tint: Page.clean.tint))
+            .keyboardShortcut(.defaultAction)
+            .disabled(nothingSelected)
+            if !store.unticked.isEmpty {
+                Button("Tümünü seç") {
+                    store.setTicked(true, preview.sections.flatMap(\.items))
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+            Button(allOpen ? "Tümünü daralt" : "Tümünü genişlet") {
+                withAnimation {
+                    if allOpen {
+                        expanded.removeAll()
+                    } else {
+                        expanded = Set(preview.sections.map(\.id))
+                    }
                 }
             }
+            .buttonStyle(.borderless)
+            .font(.caption)
         }
     }
 

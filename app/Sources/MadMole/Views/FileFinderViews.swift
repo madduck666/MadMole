@@ -262,6 +262,12 @@ struct FoundFileRow<MenuContent: View>: View {
     @ViewBuilder var menu: () -> MenuContent
     @State private var hovering = false
 
+    private var subtitle: String {
+        let folder: String = TextUtils.abbreviatePath(file.folder)
+        guard let detail else { return folder }
+        return folder + " · " + detail
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Toggle(isOn: Binding(get: { selected }, set: { _ in onToggle() })) { EmptyView() }
@@ -273,7 +279,7 @@ struct FoundFileRow<MenuContent: View>: View {
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(TextUtils.abbreviatePath(file.folder) + (detail.map { " · " + $0 } ?? ""))
+                Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

@@ -166,12 +166,12 @@ struct CleanRunView: View {
                         Text(cleaned.replacingOccurrences(of: "Partially measured", with: "Kısmen ölçüldü"))
                             .font(.system(size: 38, weight: .heavy, design: .rounded))
                             .foregroundStyle(LinearGradient(colors: [Page.clean.tint, Theme.blue], startPoint: .leading, endPoint: .trailing))
-                        Text("temizlendi" + (summary?.itemsCleaned.map { " · \($0) öğe" } ?? ""))
+                        Text(Self.cleanedCaption(summary?.itemsCleaned))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     if let free = summary?.freeSpace {
-                        Label("Boş alan: \(free)" + (summary?.freeSpaceChange.map { " (\($0))" } ?? ""), systemImage: "internaldrive")
+                        Label(Self.freeSpaceCaption(free, change: summary?.freeSpaceChange), systemImage: "internaldrive")
                             .font(.callout)
                     }
                     ForEach(notes(summary), id: \.self) { note in
@@ -209,6 +209,16 @@ struct CleanRunView: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    static func cleanedCaption(_ items: Int?) -> String {
+        guard let items else { return "temizlendi" }
+        return "temizlendi · \(items) öğe"
+    }
+
+    static func freeSpaceCaption(_ free: String, change: String?) -> String {
+        guard let change else { return "Boş alan: \(free)" }
+        return "Boş alan: \(free) (\(change))"
     }
 
     private func notes(_ summary: CleanRunParser.Summary?) -> [String] {
