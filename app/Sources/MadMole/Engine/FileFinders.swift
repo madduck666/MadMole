@@ -51,7 +51,9 @@ struct FileWalker: Sendable {
         for folder in skipped {
             let trimmed = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
             skippedPaths.insert(trimmed)
-            skippedPaths.insert(URL(fileURLWithPath: trimmed).resolvingSymlinksInPath().path)
+            // Foundation's resolvingSymlinksInPath turns /private/var back into
+            // /var; realpath gives the spelling the enumerator reports.
+            if let real = Self.realPath(trimmed) { skippedPaths.insert(real) }
         }
         let skippedPrefixes = skippedPaths.map { $0 + "/" }
         for root in roots {
@@ -82,6 +84,12 @@ struct FileWalker: Sendable {
             }
         }
         return entries
+    }
+
+    static func realPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
     }
 
     /// When Spotlight last saw the file opened.
