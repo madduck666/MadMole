@@ -22,11 +22,13 @@ sekmesinden **App** iş akışını `publish_screenshots` seçeneğiyle elle
 
 | Ekran | Ne yapar | Motor komutu |
 | --- | --- | --- |
-| Genel Bakış | Sağlık puanı, CPU, bellek, disk, ağ, pil, ısı ve en çok kaynak kullanan süreçler, canlı | `status-go --watch` |
-| Akıllı Temizlik | Önce hiçbir şey silmeden tarar; bölümleri aynı anda (4 işçi) tarar, bulunanlar bölüm bölüm ekrana gelir, sonra temizler. Uygulama açılışta (Tam Disk Erişimi varsa) bu taramayı arka planda bir kez yapar ve sonucu Genel Bakış'ta gösterir | `mo clean --dry-run` (`MOLE_CLEAN_PREVIEW_JOBS=4`), `mo clean` |
+| Genel Bakış | Tek tuşla **Akıllı Tarama** (temizlik önizlemesi, sahipsiz artıklar, kurulum dosyaları ve bakım adımları birlikte; hepsi salt okunur), sağlık puanı, CPU, bellek, disk, ağ, pil, ısı ve en çok kaynak kullanan süreçler, canlı | `status-go --watch`, aşağıdaki önizlemeler |
+| Akıllı Temizlik | Önce hiçbir şey silmeden tarar; bölümleri aynı anda (4 işçi) tarar, bulunanlar bölüm bölüm ekrana gelir, her satırın ve bölümün onay kutusu vardır; işareti kaldırılan öğe (ve onu içeren klasör) o temizlikte korunur. Temizlik uygulamanın içinde, görünmez bir terminalde çalışır: motorun yönetici izni sorusu MadMole'un düğmeleriyle, şifre MadMole'un şifre kutusuyla ya da Touch ID ile yanıtlanır, ilerleme ve sonuç yerel ekranda görünür. Uygulama açılışta (Tam Disk Erişimi varsa) bu taramayı arka planda bir kez yapar ve sonucu Genel Bakış'ta gösterir | `mo clean --dry-run` (`MOLE_CLEAN_PREVIEW_JOBS=4`), `mo clean` |
 | Uygulama Kaldırıcı | Yüklü uygulamaları ikonlarıyla listeler; her uygulamanın program boyutunu ve kaydettiği verinin boyutunu ayrı sütunlarda gösterir; seçtiklerinizi artıklarıyla kaldırır | `mo uninstall --list`, `find_app_files`, `mo uninstall …` |
 | Sahipsiz Artıklar | Uygulaması artık yüklü olmayan veri klasörlerini, programı kalmamış açılış kayıtlarını, yarım kalmış kurulumları ve Sparkle güncelleme artıklarını önerir; yalnızca seçtiklerinizi Çöp'e taşır | `scan_installed_apps`, `is_bundle_orphaned`, `mole_delete` |
 | Disk Analizi | Klasörleri boyuta göre sıralar, halka grafikle gösterir, içine girer, Finder'da gösterir, Çöp'e taşır | `analyze-go --json`, `analyze-go --trash` |
+| Büyük ve Eski Dosyalar | Ev klasöründeki 100 MB'tan büyük dosyaları boyuta ve son açılış tarihine göre listeler (Kitaplık, gizli klasörler, paketler ve iCloud'da duran dosyalar hariç); seçilenler Çöp'e taşınır ya da harici diske aktarılır | `madmole-helper.sh trash` (`mole_delete`) |
+| Kopya Dosyalar | İndirilenler, Masaüstü, Belgeler, Resimler, Filmler ve Müzik'te içeriği aynı dosyaları bulur (boyut, ilk/son 64 KB, sonra tam SHA-256; sabit bağlantılar ve iCloud'da duran dosyalar sayılmaz); her grupta en az bir kopya kalır, seçilenler Çöp'e taşınır | `madmole-helper.sh trash` (`mole_delete`) |
 | Harici Diske Taşı | Bir klasörü ya da dosyayı harici diske `ditto` ile kopyalar, her dosyayı baytı baytına karşılaştırır, ancak hepsi aynıysa aslını Çöp'e taşır; hedefte aynı ad varsa durur, şifresiz diskte uyarır | `ditto`, `mole_delete` |
 | Optimizasyon | Sistem önbelleklerini ve servislerini tazeler | `mo optimize` |
 | Proje Artıkları | Eski `node_modules`, `target`, `build` klasörleri | `mo purge` |
@@ -44,8 +46,10 @@ yazılır. Hiçbir şey kalıcı olarak silinmez. Yüklü uygulamaların listesi
 çıkarılamazsa (örneğin içinde uygulama bilgisi olmayan bozuk bir `.app`)
 Sahipsiz Artıklar `mo clean` gibi hiçbir klasöre "sahipsiz" demeden durur.
 
-Gerçek değişiklik yapan her işlem (temizlik, kaldırma, optimizasyon…) uygulama
-içinde açılan bir **terminal penceresinde** çalışır. Böylece motorun kendi onay
+Akıllı Temizlik dışındaki gerçek değişiklik yapan işlemler (kaldırma,
+optimizasyon…) uygulama içinde açılan bir **terminal penceresinde** çalışır;
+Akıllı Temizlik de aynı motoru görünmez bir terminalde çalıştırır ve
+istenirse ⋯ menüsünden terminal penceresinde de başlatılabilir. Böylece motorun kendi onay
 ekranları, seçim listeleri ve yönetici şifresi / Touch ID istemi aynen korunur.
 Önizlemeler ve taramalar ise terminalsiz çalışır ve sonuçları yerel arayüzde
 gösterilir; ham çıktı alttaki **Konsol** panelinde (⌘J) görülebilir.

@@ -22,6 +22,7 @@ swiftc -O -o "$OUT_DIR/logic_tests" \
     "$SRC/TextUtils.swift" \
     "$SRC/CleanPreview.swift" \
     "$SRC/CleanRun.swift" \
-    "$SRC/SmartScan.swift"
+    "$SRC/SmartScan.swift" \
+    "$SRC/FileFinders.swift"
 
 "$OUT_DIR/logic_tests" "$ROOT_DIR"

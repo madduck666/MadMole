@@ -160,6 +160,8 @@ private struct SessionRow: View {
         case "installer": return (Page.installer.title, Page.installer.symbol, Page.installer.tint)
         case "slim": return (Page.slim.title, Page.slim.symbol, Page.slim.tint)
         case "analyze": return (Page.analyze.title, Page.analyze.symbol, Page.analyze.tint)
+        case "madmole-large-files": return (Page.largeFiles.title, Page.largeFiles.symbol, Page.largeFiles.tint)
+        case "madmole-duplicates": return (Page.duplicates.title, Page.duplicates.symbol, Page.duplicates.tint)
         case "touchid": return ("Touch ID", "touchid", Theme.pink)
         case "update": return ("Güncelleme", "arrow.down.circle.fill", Theme.blue)
         default: return (command.isEmpty ? "İşlem" : command, "gearshape.fill", Theme.gray)

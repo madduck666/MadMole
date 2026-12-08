@@ -10,6 +10,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     case uninstall
     case analyze
     case move
+    case largeFiles
+    case duplicates
     case leftovers
     case optimize
     case purge
@@ -27,6 +29,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .uninstall: return "Uygulama Kaldırıcı"
         case .analyze: return "Disk Analizi"
         case .move: return "Harici Diske Taşı"
+        case .largeFiles: return "Büyük ve Eski Dosyalar"
+        case .duplicates: return "Kopya Dosyalar"
         case .leftovers: return "Sahipsiz Artıklar"
         case .optimize: return "Optimizasyon"
         case .purge: return "Proje Artıkları"
@@ -44,6 +48,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .uninstall: return "Uygulamaları artıklarıyla birlikte kaldırın"
         case .analyze: return "Diskinizde yer kaplayanları keşfedin"
         case .move: return "Kopyala, baytı baytına doğrula, sonra aslını Çöp'e taşı"
+        case .largeFiles: return "Uzun süredir açılmamış büyük dosyaları bulun"
+        case .duplicates: return "İçeriği birebir aynı olan dosyaları bulun"
         case .leftovers: return "Kaldırılmış uygulamalardan ve yarım güncellemelerden kalanlar"
         case .optimize: return "Sistem önbelleklerini ve servislerini tazeleyin"
         case .purge: return "node_modules, target, build gibi derleme artıklarını silin"
@@ -61,6 +67,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .uninstall: return "trash.square.fill"
         case .analyze: return "chart.pie.fill"
         case .move: return "externaldrive.fill.badge.checkmark"
+        case .largeFiles: return "doc.badge.clock.fill"
+        case .duplicates: return "doc.on.doc.fill"
         case .leftovers: return "puzzlepiece.extension.fill"
         case .optimize: return "bolt.heart.fill"
         case .purge: return "hammer.fill"
@@ -78,6 +86,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .uninstall: return Theme.pink
         case .analyze: return Theme.orange
         case .move: return Theme.blue
+        case .largeFiles: return Theme.orange
+        case .duplicates: return Theme.teal
         case .leftovers: return Theme.purple
         case .optimize: return Theme.green
         case .purge: return Theme.purple
@@ -97,7 +107,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         ("Genel", [.dashboard]),
         ("Temizlik", [.clean, .purge, .installer]),
         ("Uygulamalar", [.uninstall, .leftovers, .slim]),
-        ("Disk ve Sistem", [.analyze, .move, .optimize]),
+        ("Disk ve Sistem", [.analyze, .largeFiles, .duplicates, .move, .optimize]),
         ("Kayıtlar", [.history]),
     ]
 }
@@ -196,6 +206,8 @@ final class AppModel {
     let analyze = AnalyzeStore()
     let move = MoveStore()
     let leftovers = LeftoversStore()
+    let largeFiles = LargeFilesStore()
+    let duplicates = DuplicatesStore()
     let history = HistoryStore()
     let updates = UpdateStore()
     let tools: [Page: ToolStore]
@@ -214,6 +226,8 @@ final class AppModel {
         analyze.console = console
         move.console = console
         leftovers.console = console
+        largeFiles.console = console
+        duplicates.console = console
         for store in tools.values {
             store.console = console
         }

@@ -81,6 +81,10 @@ struct ContentView: View {
             MoveView(store: model.move)
         case .leftovers:
             LeftoversView(store: model.leftovers)
+        case .largeFiles:
+            LargeFilesView(store: model.largeFiles)
+        case .duplicates:
+            DuplicatesView(store: model.duplicates)
         case .optimize, .purge, .installer, .slim:
             if let store = model.tools[model.page] {
                 ToolPageView(store: store)

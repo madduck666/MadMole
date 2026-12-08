@@ -564,5 +564,50 @@ await test("smart scan reads the installer and optimize dry-run summaries") {
     expect(SmartScanSummary.optimizations(["Optimization Complete"]) == nil, "no count")
 }
 
+// MARK: - Large and duplicate files
+
+await test("large files skip Library, hidden folders, packages and hard links") {
+    let fx = try Fixture()
+    let big = String(repeating: "x", count: 5000)
+    let movie = try fx.file("home/Movies/film.mov", big)
+    try fx.file("home/Documents/small.txt", "x")
+    try fx.file("home/Library/Caches/huge.bin", big)
+    try fx.file("home/.hidden/secret.bin", big)
+    try fx.file("home/Applications/Tool.app/Contents/Resources/payload.bin", big)
+    let link = fx.path("home/Movies/film-link.mov")
+    try FileManager.default.linkItem(atPath: movie.path, toPath: link)
+    let finder = LargeFileFinder(home: fx.path("home"), minimumBytes: 1000)
+    let found = finder.find().map(\.path)
+    expect(found.count == 1, "\(found)")
+    expect(found.first == movie.path || found.first == link, "\(found)")
+}
+
+await test("duplicates need identical contents and are never hard links") {
+    let fx = try Fixture()
+    let content = String(repeating: "a", count: 200_000)
+    let original = try fx.file("home/Downloads/report.pdf", content, age: 10)
+    let copy = try fx.file("home/Desktop/report copy.pdf", content, age: 1)
+    // Same size, same first and last 64 KB, different middle byte.
+    try fx.folder("home/Documents")
+    var middle = Array(content.utf8)
+    middle[100_000] = UInt8(ascii: "b")
+    try Data(middle).write(to: fx.url("home/Documents/near.pdf"))
+    try FileManager.default.linkItem(atPath: original.path, toPath: fx.path("home/Downloads/report-link.pdf"))
+    try fx.file("home/Downloads/.hidden.pdf", content)
+    let finder = DuplicateFinder(roots: ["Downloads", "Desktop", "Documents"].map { fx.path("home/" + $0) }, minimumBytes: 1000)
+    let groups = finder.find()
+    expect(groups.count == 1, "\(groups.map { $0.files.map(\.path) })")
+    if let group = groups.first {
+        let paths = Set(group.files.map(\.path))
+        expect(paths.count == 2 && paths.contains(copy.path), "\(paths)")
+        expect(paths.contains(original.path) || paths.contains(fx.path("home/Downloads/report-link.pdf")), "\(paths)")
+        // The oldest copy stays.
+        let picked = DuplicateFinder.allButOldest(groups)
+        expect(picked == [copy.path], "\(picked)")
+        expect(DuplicateFinder.fullySelected(groups, selection: picked).isEmpty, "one copy kept")
+        expect(DuplicateFinder.fullySelected(groups, selection: paths).count == 1, "every copy selected")
+    }
+}
+
 print(failures == 0 ? "\nAll logic tests passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

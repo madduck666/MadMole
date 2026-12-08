@@ -16,6 +16,7 @@ setvbuf(stdout, nil, _IONBF, 0)
 let pages = [
     "Akıllı Temizlik", "Proje Artıkları", "Kurulum Dosyaları",
     "Uygulama Kaldırıcı", "Sahipsiz Artıklar", "Uygulama İnceltme", "Disk Analizi",
+    "Büyük ve Eski Dosyalar", "Kopya Dosyalar",
     "Harici Diske Taşı", "Optimizasyon", "Geçmiş", "Genel Bakış",
 ]
 
