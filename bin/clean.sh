@@ -46,6 +46,54 @@ MOLE_USER_HOME="$(get_invoking_home)"
 
 load_mole_whitelist "$MOLE_USER_HOME" || exit 1
 
+# MadMole passes the preview rows the user unticked in MOLE_CLEAN_SKIP_LIST,
+# one absolute path per line. They join the whitelist for this run only, so
+# every cleanup path that honors a protected path skips them, their contents
+# and any folder that holds them. A list that was given but cannot be read
+# stops the run: cleaning without it would remove what the user kept.
+load_clean_skip_list() {
+    local list="${1:-}"
+    [[ -n "$list" ]] || return 0
+    if [[ ! -f "$list" || -L "$list" || ! -r "$list" ]]; then
+        echo "mo clean: the list of items to keep ($list) cannot be read, so nothing was cleaned." >&2
+        echo "Start the cleanup again from MadMole, or run mo clean without MOLE_CLEAN_SKIP_LIST." >&2
+        return 1
+    fi
+    local line
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -n "$line" ]] || continue
+        if [[ "$line" != /* || "$line" =~ [[:cntrl:]] || "$line" == *"/../"* || "$line" == *"/.." ]]; then
+            echo "mo clean: the list of items to keep has an invalid line, so nothing was cleaned: $line" >&2
+            echo "Start the cleanup again from MadMole." >&2
+            return 1
+        fi
+        line="${line%/}"
+        [[ -n "$line" ]] || continue
+        WHITELIST_PATTERNS+=("$line")
+        case "$line" in
+            *\** | *\?* | *\[*)
+                # A literal glob character makes the whitelist match this
+                # entry as a pattern, which no longer covers its contents.
+                # The escaped form matches the path itself and, with /*,
+                # everything inside it.
+                # Escaped one character at a time: bash 3.2 keeps a stray
+                # backslash in ${var//x/\\y} replacements.
+                local escaped="" ch i
+                for ((i = 0; i < ${#line}; i++)); do
+                    ch="${line:i:1}"
+                    case "$ch" in
+                        '*' | '?' | '[' | ']' | \\) escaped+="\\$ch" ;;
+                        *) escaped+="$ch" ;;
+                    esac
+                done
+                WHITELIST_PATTERNS+=("$escaped" "$escaped/*")
+                ;;
+        esac
+    done < "$list"
+    return 0
+}
+load_clean_skip_list "${MOLE_CLEAN_SKIP_LIST:-}" || exit 1
+
 CLEAN_PREVIEW_FINAL_FILE="$MOLE_USER_HOME/.config/mole/clean-list.txt"
 CLEAN_PREVIEW_STAGING_FILE=""
 CLEAN_PREVIEW_LEDGER_FILE=""
