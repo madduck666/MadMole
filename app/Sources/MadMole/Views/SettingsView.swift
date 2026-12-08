@@ -8,7 +8,6 @@ struct SettingsView: View {
     @State private var loadingTouchID = false
     @State private var copiedReport = false
     @AppStorage(AppearanceMode.storageKey) private var appearance = AppearanceMode.system.rawValue
-    @AppStorage(MenuBarContent.storageKey) private var showMenuBar = false
 
     var body: some View {
         ScrollView {
@@ -30,11 +29,6 @@ struct SettingsView: View {
                         .labelsHidden()
                         .frame(width: 240)
                     }
-                    Toggle("Menü çubuğunda göster", isOn: $showMenuBar)
-                    Text("Menü çubuğunda boş alanı ve son taramanın sonucunu gösterir. Açıkken pencereyi kapatmak MadMole'u kapatmaz; çıkmak için menüdeki Çık'ı kullanın.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Card(title: "İzinler", symbol: "lock.shield.fill", tint: Theme.orange) {

@@ -10,8 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // With the menu bar item on, closing the window keeps MadMole there.
-        !UserDefaults.standard.bool(forKey: MenuBarContent.storageKey)
+        true
     }
 }
 
@@ -19,7 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct MadMoleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
-    @AppStorage(MenuBarContent.storageKey) private var showMenuBar = false
 
     var body: some Scene {
         Window("MadMole", id: "main") {
@@ -60,13 +58,5 @@ struct MadMoleApp: App {
                 .keyboardShortcut("j", modifiers: [.command])
             }
         }
-
-        MenuBarExtra(isInserted: $showMenuBar) {
-            MenuBarContent()
-                .environment(model)
-        } label: {
-            Label("MadMole", systemImage: "sparkles")
-        }
-        .menuBarExtraStyle(.menu)
     }
 }
