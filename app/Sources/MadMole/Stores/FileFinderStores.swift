@@ -7,7 +7,7 @@ import Observation
 @Observable
 final class LargeFilesStore {
     enum Age: Int, CaseIterable, Identifiable {
-        case any = 0
+        case all = 0
         case months3 = 90
         case months6 = 180
         case year = 365
@@ -15,7 +15,7 @@ final class LargeFilesStore {
         var id: Int { rawValue }
         var title: String {
             switch self {
-            case .any: return "Hepsi"
+            case .all: return "Hepsi"
             case .months3: return "3 aydır açılmamış"
             case .months6: return "6 aydır açılmamış"
             case .year: return "1 yıldır açılmamış"
@@ -55,7 +55,7 @@ final class LargeFilesStore {
         let cutoff = Date().addingTimeInterval(-Double(age.rawValue) * 86_400)
         return files.filter { file in
             guard file.size >= minimumSize.rawValue else { return false }
-            guard age != .any else { return true }
+            guard age != .all else { return true }
             return (file.lastTouched ?? .distantPast) < cutoff
         }
     }
