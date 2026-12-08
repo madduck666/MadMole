@@ -45,7 +45,15 @@ struct FileWalker: Sendable {
 
     func walk(isCancelled: () -> Bool = { false }) -> [Entry] {
         var entries: [Entry] = []
-        let skippedPrefixes = skipped.map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+        // The enumerator reports resolved paths (/var is /private/var), so
+        // skip both spellings of each skipped folder.
+        var skippedPaths = Set<String>()
+        for folder in skipped {
+            let trimmed = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
+            skippedPaths.insert(trimmed)
+            skippedPaths.insert(URL(fileURLWithPath: trimmed).resolvingSymlinksInPath().path)
+        }
+        let skippedPrefixes = skippedPaths.map { $0 + "/" }
         for root in roots {
             let rootURL = URL(fileURLWithPath: root, isDirectory: true)
             guard let enumerator = FileManager.default.enumerator(
@@ -55,7 +63,7 @@ struct FileWalker: Sendable {
             for case let url as URL in enumerator {
                 if isCancelled() { return entries }
                 let path = url.path
-                if skipped.contains(path) || skippedPrefixes.contains(where: { path.hasPrefix($0) }) {
+                if skippedPaths.contains(path) || skippedPrefixes.contains(where: { path.hasPrefix($0) }) {
                     enumerator.skipDescendants()
                     continue
                 }
@@ -156,8 +164,13 @@ struct DuplicateFinder: Sendable {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()
-        guard let head = try? handle.read(upToCount: edgeLength) else { return nil }
-        hasher.update(data: head)
+        let head: Data?
+        do {
+            head = try handle.read(upToCount: edgeLength)
+        } catch {
+            return nil
+        }
+        hasher.update(data: head ?? Data())
         if size > Int64(edgeLength * 2) {
             guard (try? handle.seek(toOffset: UInt64(size) - UInt64(edgeLength))) != nil,
                   let tail = try? handle.read(upToCount: edgeLength) else { return nil }
@@ -171,8 +184,15 @@ struct DuplicateFinder: Sendable {
         defer { try? handle.close() }
         var hasher = SHA256()
         while true {
-            guard let chunk = try? handle.read(upToCount: 1024 * 1024) else { return nil }
-            if chunk.isEmpty { break }
+            // nil and empty data both mean the end of the file; a throw is a
+            // read error.
+            let chunk: Data?
+            do {
+                chunk = try handle.read(upToCount: 1024 * 1024)
+            } catch {
+                return nil
+            }
+            guard let chunk, !chunk.isEmpty else { break }
             hasher.update(data: chunk)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()

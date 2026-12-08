@@ -576,10 +576,11 @@ await test("large files skip Library, hidden folders, packages and hard links") 
     try fx.file("home/Applications/Tool.app/Contents/Resources/payload.bin", big)
     let link = fx.path("home/Movies/film-link.mov")
     try FileManager.default.linkItem(atPath: movie.path, toPath: link)
+    func resolved(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
     let finder = LargeFileFinder(home: fx.path("home"), minimumBytes: 1000)
-    let found = finder.find().map(\.path)
+    let found = finder.find().map { resolved($0.path) }
     expect(found.count == 1, "\(found)")
-    expect(found.first == movie.path || found.first == link, "\(found)")
+    expect(found.first == resolved(movie.path) || found.first == resolved(link), "\(found)")
 }
 
 await test("duplicates need identical contents and are never hard links") {
@@ -598,12 +599,14 @@ await test("duplicates need identical contents and are never hard links") {
     let groups = finder.find()
     expect(groups.count == 1, "\(groups.map { $0.files.map(\.path) })")
     if let group = groups.first {
+        func resolved(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+        let found = Set(group.files.map { resolved($0.path) })
         let paths = Set(group.files.map(\.path))
-        expect(paths.count == 2 && paths.contains(copy.path), "\(paths)")
-        expect(paths.contains(original.path) || paths.contains(fx.path("home/Downloads/report-link.pdf")), "\(paths)")
+        expect(found.count == 2 && found.contains(resolved(copy.path)), "\(found)")
+        expect(found.contains(resolved(original.path)) || found.contains(resolved(fx.path("home/Downloads/report-link.pdf"))), "\(found)")
         // The oldest copy stays.
         let picked = DuplicateFinder.allButOldest(groups)
-        expect(picked == [copy.path], "\(picked)")
+        expect(picked.map(resolved) == [resolved(copy.path)], "\(picked)")
         expect(DuplicateFinder.fullySelected(groups, selection: picked).isEmpty, "one copy kept")
         expect(DuplicateFinder.fullySelected(groups, selection: paths).count == 1, "every copy selected")
     }

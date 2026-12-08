@@ -76,7 +76,13 @@ struct CleanRunParser {
 
     mutating func feed(_ chunk: String) -> [Event] {
         var events: [Event] = []
+        // Swift reads "\r\n" as one Character, which never equals "\n", and a
+        // terminal ends every line that way; fold it to "\n" before splitting.
+        // A pair split across two reads is joined here first.
         pending += chunk
+        if pending.contains("\r\n") {
+            pending = pending.replacingOccurrences(of: "\r\n", with: "\n")
+        }
         while let newline = pending.firstIndex(where: { $0 == "\n" }) {
             let raw = String(pending[..<newline])
             pending = String(pending[pending.index(after: newline)...])
@@ -171,7 +177,8 @@ struct CleanRunParser {
     /// "\r\n" and the engine's spinners rewrite a line after "\r", so the
     /// visible text is the last nonblank piece between carriage returns.
     static func visibleText(_ raw: String) -> String {
-        let pieces = TextUtils.stripEscapes(raw).split(separator: "\r", omittingEmptySubsequences: false)
+        let plain = TextUtils.stripEscapes(raw).replacingOccurrences(of: "\r\n", with: "\n")
+        let pieces = plain.split(separator: "\r", omittingEmptySubsequences: false)
         if let last = pieces.last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
             return String(last)
         }

@@ -172,7 +172,7 @@ final class CleanRunStore {
         for event in parser.feed(text) {
             apply(event)
         }
-        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
+        for line in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: true) {
             let visible = CleanRunParser.visibleText(String(line)).trimmingCharacters(in: .whitespaces)
             if !visible.isEmpty, !visible.lowercased().contains("password") {
                 consoleSink?(visible)
