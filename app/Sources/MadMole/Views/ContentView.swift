@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(AppearanceMode.storageKey) private var appearance = AppearanceMode.system.rawValue
+    @State private var showWelcome = false
 
     var body: some View {
         @Bindable var model = model
@@ -46,9 +47,19 @@ struct ContentView: View {
         )) {
             UpdateSheet()
         }
+        .sheet(isPresented: $showWelcome) {
+            WelcomeSheet()
+        }
         .task {
             model.updates.checkAtLaunch()
-            model.startBackgroundScan()
+            // The first launch asks for Full Disk Access and starts its own
+            // scan from the welcome sheet; CI launches pick a page and skip it.
+            if !UserDefaults.standard.bool(forKey: WelcomeSheet.storageKey),
+               ProcessInfo.processInfo.environment["MADMOLE_START_PAGE"] == nil {
+                showWelcome = true
+            } else {
+                model.startBackgroundScan()
+            }
         }
         .onChange(of: appearance, initial: true) { _, value in
             NSApp.appearance = (AppearanceMode(rawValue: value) ?? .system).nsAppearance

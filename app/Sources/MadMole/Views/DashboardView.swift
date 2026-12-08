@@ -17,6 +17,7 @@ struct DashboardView: View {
                         hasFullDiskAccess = Permissions.hasFullDiskAccess
                     }
                 }
+                SmartScanCard()
                 if let snapshot = store.snapshot {
                     content(snapshot)
                 } else if let error = store.errorMessage {

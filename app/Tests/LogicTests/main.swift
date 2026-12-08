@@ -551,5 +551,18 @@ await test("split UTF-8 survives two reads") {
     expect(first + second == "➤ Uygulama önbellekleri", "\(first)|\(second)")
 }
 
+// MARK: - Smart Scan
+
+await test("smart scan reads the installer and optimize dry-run summaries") {
+    let installer = ["Dry run complete - no changes made", "Would remove 3 installers, free 812.40MB"]
+    let found = SmartScanSummary.installers(installer)
+    expect(found?.count == 3, "\(String(describing: found))")
+    expect(found?.bytes == Int64(812.40 * 1024 * 1024), "\(String(describing: found))")
+    expect(SmartScanSummary.installers(["Would remove 1 installer, free 5.00MB"])?.count == 1, "singular")
+    expect(SmartScanSummary.installers(["No installers found"]) == nil, "nothing")
+    expect(SmartScanSummary.optimizations(["Would apply 7 optimizations", "Run without --dry-run to apply these changes"]) == 7, "optimize")
+    expect(SmartScanSummary.optimizations(["Optimization Complete"]) == nil, "no count")
+}
+
 print(failures == 0 ? "\nAll logic tests passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

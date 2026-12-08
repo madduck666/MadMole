@@ -246,6 +246,25 @@ final class AppModel {
         }
     }
 
+    /// When the last one-button Smart Scan started.
+    var smartScanStartedAt: Date?
+
+    /// Smart Scan: the clean preview, the leftover finder and the installer
+    /// and optimize dry runs, all read-only, started together. Each page keeps
+    /// its own result; the dashboard sums them up.
+    func startSmartScan() {
+        smartScanStartedAt = Date()
+        if !cleanRun.isRunning { clean.scan() }
+        leftovers.scan()
+        tools[.installer]?.preview()
+        tools[.optimize]?.preview()
+    }
+
+    var isSmartScanning: Bool {
+        clean.isScanning || leftovers.isScanning
+            || (tools[.installer]?.isRunning ?? false) || (tools[.optimize]?.isRunning ?? false)
+    }
+
     /// Starts the read-only clean preview once at launch, so Smart Clean has
     /// its result ready and the dashboard can say how much space is free to
     /// claim. Only with Full Disk Access: without it macOS asks about other
