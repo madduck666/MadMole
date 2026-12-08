@@ -634,6 +634,7 @@ cleanup() {
 
     # Background jobs ignore SIGINT.
     stop_project_cache_prefetch 2> /dev/null || true
+    stop_clean_preview_workers 2> /dev/null || true
 
     cleanup_temp_files
 
@@ -1569,6 +1570,386 @@ start_cleanup() {
     fi
 }
 
+# ============================================================================
+# Clean sections as units
+# ============================================================================
+# Each unit is one section of `mo clean`, in display order. run_clean_sections
+# runs them one after another, or, for a preview that asked for parallel jobs,
+# through run_clean_units_parallel. A unit returns nonzero only when a step
+# was cancelled (timeout or signal) or a required step failed, which stops the
+# units after it.
+# shellcheck disable=SC2329
+_clean_unit_system() {
+    start_section "System"
+    _run_cleanup_step clean_deep_system || return $?
+    _run_cleanup_step clean_local_snapshots || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_whitelist_warnings() {
+    local warning
+    flush_idle_section_slot
+    echo ""
+    for warning in "${WHITELIST_WARNINGS[@]}"; do
+        echo -e "  ${GRAY}${ICON_WARNING}${NC} Whitelist: $warning"
+    done
+}
+
+# shellcheck disable=SC2329
+_clean_unit_user_essentials() {
+    start_section "User essentials"
+    _run_cleanup_step clean_user_essentials || return $?
+    _run_cleanup_step clean_finder_metadata || return $?
+    end_section
+}
+
+# Merged sandboxed and standard app caches.
+# shellcheck disable=SC2329
+_clean_unit_app_caches() {
+    start_section "App caches"
+    _run_cleanup_step clean_app_caches || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_browsers() {
+    start_section "Browsers"
+    _run_cleanup_step clean_browsers || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_cloud_office() {
+    start_section "Cloud & Office"
+    local _perf_cloud_office_start
+    debug_timer_start _perf_cloud_office_start
+    local cloud_office_rc=0
+    _run_cleanup_step run_cloud_and_office_cleanup || cloud_office_rc=$?
+    debug_timer_end "cleanup step: run_cloud_and_office_cleanup" \
+        _perf_cloud_office_start
+    if [[ $cloud_office_rc -ne 0 ]]; then
+        if mole_rc_timeout_or_signal "$cloud_office_rc"; then
+            _mole_record_clean_cancellation "$cloud_office_rc"
+            return "$cloud_office_rc"
+        else
+            log_warning "Cloud & Office cleanup failed with exit code $cloud_office_rc"
+        fi
+    fi
+    end_section
+}
+
+# Merged CLI and GUI tooling.
+# shellcheck disable=SC2329
+_clean_unit_developer_tools() {
+    start_section "Developer tools"
+    _run_cleanup_step clean_developer_tools || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_apps_utilities() {
+    start_section "Apps & utilities"
+    _run_cleanup_step clean_user_gui_applications || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_virtualization() {
+    start_section "Virtualization"
+    _run_cleanup_step clean_virtualization_tools || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_application_support() {
+    start_section "Application Support"
+    _run_cleanup_step clean_application_support_logs || return $?
+    end_section
+}
+
+# The Apple Silicon step has no section of its own and stays here, after the
+# App leftovers header, as it always ran.
+# shellcheck disable=SC2329
+_clean_unit_app_leftovers() {
+    start_section "App leftovers"
+    _run_cleanup_step clean_orphaned_app_data || return $?
+    _run_cleanup_step clean_orphaned_system_services || return $?
+    # No stale-LaunchServices step here. An earlier note said
+    # `lsregister -u` fails with -10814 for an app that is already
+    # gone; on macOS 27.0.1 (2026-10-27) it exits 0 and the record
+    # leaves the dump, so only the product decision keeps this out.
+    # `mo optimize` no longer rebuilds LaunchServices either: the
+    # rebuild made a running VPN extension read as reinstalled.
+    _run_cleanup_step clean_orphaned_container_stubs || return $?
+    _run_cleanup_step show_user_launch_agent_hint_notice || return $?
+    end_section
+
+    _run_cleanup_step clean_apple_silicon_caches || return $?
+}
+
+# iOS backups are reported once, in the Large files section; a second row
+# here used a different size formatter and confused users.
+# shellcheck disable=SC2329
+_clean_unit_device_firmware() {
+    start_section "Device backups & firmware"
+    _run_cleanup_step clean_cached_device_firmware || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_time_machine() {
+    start_section "Time Machine"
+    _run_cleanup_step clean_time_machine_failed_backups || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_large_files() {
+    start_section "Large files"
+    _run_cleanup_step check_large_file_candidates || return $?
+    end_section
+}
+
+# shellcheck disable=SC2329
+_clean_unit_project_artifacts() {
+    start_section "Project artifacts"
+    _run_cleanup_step show_project_artifact_hint_notice || return $?
+    end_section
+}
+
+_clean_unit_label() {
+    case "$1" in
+        _clean_unit_system) echo "System" ;;
+        _clean_unit_whitelist_warnings) echo "Whitelist" ;;
+        _clean_unit_user_essentials) echo "User essentials" ;;
+        _clean_unit_app_caches) echo "App caches" ;;
+        _clean_unit_browsers) echo "Browsers" ;;
+        _clean_unit_cloud_office) echo "Cloud & Office" ;;
+        _clean_unit_developer_tools) echo "Developer tools" ;;
+        _clean_unit_apps_utilities) echo "Apps & utilities" ;;
+        _clean_unit_virtualization) echo "Virtualization" ;;
+        _clean_unit_application_support) echo "Application Support" ;;
+        _clean_unit_app_leftovers) echo "App leftovers" ;;
+        _clean_unit_device_firmware) echo "Device backups & firmware" ;;
+        _clean_unit_time_machine) echo "Time Machine" ;;
+        _clean_unit_large_files) echo "Large files" ;;
+        _clean_unit_project_artifacts) echo "Project artifacts" ;;
+        *) echo "$1" ;;
+    esac
+}
+
+# ============================================================================
+# Parallel preview
+# ============================================================================
+# MadMole asks for a parallel preview with MOLE_CLEAN_PREVIEW_JOBS. Only a
+# dry run of the Mac itself qualifies: a real cleanup and an external-volume
+# preview always run their sections one after another.
+#
+# The preview stays the one a sequential run produces. Every unit runs in its
+# own subshell with the same checks, writes its candidates to its own ledger,
+# and the runner joins those ledgers, the unit output and the unit stderr in
+# unit order. The final deduplication therefore sees the records in the order
+# a sequential run writes them. A unit that is cancelled stops the run as it
+# would sequentially: every later unit is stopped or discarded, finished or not.
+#
+# Lines starting with "@@mole-preview" let the app follow the run:
+#   @@mole-preview<TAB>start<TAB><section><TAB><number><TAB><total>
+#   @@mole-preview<TAB>end<TAB><section>      (its scan finished)
+#   @@mole-preview<TAB>done<TAB><section><TAB><joined><TAB><total><TAB><partial list>
+# A section ends when its scan finishes and is done once every section before
+# it is done too. The partial list is the preview of the done sections, in the
+# format of clean-list.txt, and lives in the Mole temp directory until the run
+# ends.
+MOLE_CLEAN_PREVIEW_MAX_JOBS=6
+declare -a _CLEAN_PREVIEW_WORKER_PIDS=()
+
+clean_preview_parallel_jobs() {
+    local jobs="${MOLE_CLEAN_PREVIEW_JOBS:-}"
+    if [[ "${DRY_RUN:-false}" != "true" || -n "${EXTERNAL_VOLUME_TARGET:-}" || ! "$jobs" =~ ^[0-9]+$ ]]; then
+        echo 0
+        return 0
+    fi
+    jobs=$((10#$jobs))
+    [[ $jobs -le $MOLE_CLEAN_PREVIEW_MAX_JOBS ]] || jobs=$MOLE_CLEAN_PREVIEW_MAX_JOBS
+    [[ $jobs -ge 2 ]] || jobs=0
+    echo "$jobs"
+}
+
+# Stops every preview worker still running, together with its direct children.
+stop_clean_preview_workers() {
+    [[ ${#_CLEAN_PREVIEW_WORKER_PIDS[@]} -gt 0 ]] || return 0
+    local pid
+    for pid in "${_CLEAN_PREVIEW_WORKER_PIDS[@]}"; do
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        kill -0 "$pid" 2> /dev/null || continue
+        pkill -TERM -P "$pid" 2> /dev/null || true
+        kill -TERM "$pid" 2> /dev/null || true
+    done
+    for pid in "${_CLEAN_PREVIEW_WORKER_PIDS[@]}"; do
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        wait "$pid" 2> /dev/null || true
+    done
+    _CLEAN_PREVIEW_WORKER_PIDS=()
+}
+
+_clean_preview_marker() {
+    local IFS=$'\t'
+    printf '@@mole-preview\t%s\n' "$*"
+}
+
+# Writes the preview of the ledger joined so far to $1, atomically.
+_render_clean_preview_partial() {
+    local partial="$1"
+    # The subshell keeps the totals of the final render untouched.
+    (EXPORT_LIST_FILE="$partial.tmp" render_clean_preview_from_ledger) > /dev/null 2>&1 || return 1
+    mv -f "$partial.tmp" "$partial" 2> /dev/null
+}
+
+# Args: jobs, unit...
+# Returns 75 before any unit starts when the work directory cannot be made,
+# so the caller can run the units sequentially instead.
+run_clean_units_parallel() {
+    local jobs="$1"
+    shift
+    local -a units=("$@")
+    local total=${#units[@]}
+    [[ $total -gt 0 ]] || return 0
+
+    if [[ -z "${CLEAN_PREVIEW_LEDGER_FILE:-}" || ! -f "$CLEAN_PREVIEW_LEDGER_FILE" || -L "$CLEAN_PREVIEW_LEDGER_FILE" ]]; then
+        return 75
+    fi
+    local work_dir
+    work_dir=$(create_temp_dir) || return 75
+    [[ -d "$work_dir" && ! -L "$work_dir" ]] || return 75
+    # Workers register their scratch files in the shared registry, which the
+    # main shell empties on exit; create it before the first worker forks.
+    ensure_mole_temp_registry_file > /dev/null 2>&1 || true
+
+    local -a done_flags=()
+    local -a running=()
+    local idx
+    for ((idx = 0; idx < total; idx++)); do
+        done_flags[idx]=0
+        : > "$work_dir/$idx.ledger" || return 75
+    done
+
+    local partial="$work_dir/preview.txt"
+    local next_launch=0 next_replay=0 finished_pid="" wait_status=0
+    local run_rc=0
+
+    while [[ $next_replay -lt $total ]]; do
+        while [[ ${#running[@]} -lt $jobs && $next_launch -lt $total ]]; do
+            idx=$next_launch
+            local unit="${units[$idx]}"
+            _clean_preview_marker "start" "$(_clean_unit_label "$unit")" "$((idx + 1))" "$total"
+            (
+                trap - EXIT INT TERM
+                unit_rc=0
+                CLEAN_PREVIEW_LEDGER_FILE="$work_dir/$idx.ledger" IDLE_SECTION_PENDING=0 \
+                    "$unit" || unit_rc=$?
+                printf '%s\n%s\n%s\n%s\n%s\n' "$unit_rc" "${MOLE_CLEAN_CANCEL_STATUS:-0}" \
+                    "${MOLE_CLEAN_SIZING_TIMEOUTS:-0}" "${MOLE_CLEAN_CANCEL_SOURCE:-}" \
+                    "${CURRENT_SECTION:-}" > "$work_dir/$idx.status"
+                exit 0
+            ) < /dev/null > "$work_dir/$idx.out" 2> "$work_dir/$idx.err" &
+            running+=("$!:$idx")
+            _CLEAN_PREVIEW_WORKER_PIDS+=("$!")
+            next_launch=$((next_launch + 1))
+        done
+
+        # Join every finished unit in order, up to the first that still runs.
+        while [[ $next_replay -lt $total && "${done_flags[$next_replay]}" == "1" ]]; do
+            idx=$next_replay
+            next_replay=$((next_replay + 1))
+            [[ -s "$work_dir/$idx.out" ]] && command cat "$work_dir/$idx.out"
+            [[ -s "$work_dir/$idx.err" ]] && command cat "$work_dir/$idx.err" >&2
+            command cat "$work_dir/$idx.ledger" >> "$CLEAN_PREVIEW_LEDGER_FILE"
+
+            local unit_rc="" unit_cancel="" unit_sizing="" unit_source="" unit_section=""
+            if [[ -f "$work_dir/$idx.status" ]]; then
+                {
+                    IFS= read -r unit_rc
+                    IFS= read -r unit_cancel
+                    IFS= read -r unit_sizing
+                    IFS= read -r unit_source
+                    IFS= read -r unit_section
+                } < "$work_dir/$idx.status"
+            fi
+            local label
+            label=$(_clean_unit_label "${units[$idx]}")
+            if [[ ! "$unit_rc" =~ ^[0-9]+$ ]]; then
+                # The worker ended without its status, so a signal stopped it.
+                unit_rc=$(cat "$work_dir/$idx.wait" 2> /dev/null || echo 143)
+                [[ "$unit_rc" =~ ^[0-9]+$ && $unit_rc -ne 0 ]] || unit_rc=143
+                unit_cancel=$unit_rc
+                unit_source="$label"
+                unit_section="$label"
+            fi
+            [[ "$unit_sizing" =~ ^[0-9]+$ ]] &&
+                MOLE_CLEAN_SIZING_TIMEOUTS=$((${MOLE_CLEAN_SIZING_TIMEOUTS:-0} + unit_sizing))
+            [[ -n "$unit_section" ]] && CURRENT_SECTION="$unit_section"
+
+            _render_clean_preview_partial "$partial" || true
+            _clean_preview_marker "done" "$label" "$next_replay" "$total" "$partial"
+
+            # A cancellation the unit only recorded stops the next unit's first
+            # step in a sequential run, so it stops the run here too.
+            if [[ "$unit_rc" -eq 0 ]] && mole_rc_timeout_or_signal "${unit_cancel:-0}"; then
+                unit_rc=$unit_cancel
+            fi
+            if [[ "$unit_rc" -ne 0 ]]; then
+                if mole_rc_timeout_or_signal "${unit_cancel:-0}"; then
+                    MOLE_CLEAN_CANCEL_STATUS=$unit_cancel
+                    export MOLE_CLEAN_CANCEL_STATUS
+                fi
+                _mole_note_clean_cancel_source "$unit_source"
+                run_rc=$unit_rc
+                break 2
+            fi
+        done
+        [[ $next_replay -lt $total ]] || break
+
+        finished_pid=""
+        wait_status=0
+        local -a running_pids=()
+        local entry
+        for entry in "${running[@]}"; do
+            running_pids+=("${entry%%:*}")
+        done
+        mole_wait_for_any_worker finished_pid "${running_pids[@]}" || wait_status=$?
+        [[ -n "$finished_pid" ]] || {
+            run_rc=$wait_status
+            [[ $run_rc -ne 0 ]] || run_rc=1
+            break
+        }
+        local -a still_running=()
+        for entry in "${running[@]}"; do
+            if [[ "${entry%%:*}" == "$finished_pid" ]]; then
+                idx="${entry#*:}"
+                done_flags[idx]=1
+                _clean_preview_marker "end" "$(_clean_unit_label "${units[$idx]}")"
+                printf '%s\n' "$wait_status" > "$work_dir/$idx.wait"
+            else
+                still_running+=("$entry")
+            fi
+        done
+        running=()
+        [[ ${#still_running[@]} -eq 0 ]] || running=("${still_running[@]}")
+        # Only live workers stay listed, so a reaped PID the system hands to
+        # another process is never signalled.
+        _CLEAN_PREVIEW_WORKER_PIDS=()
+        if [[ ${#running[@]} -gt 0 ]]; then
+            for entry in "${running[@]}"; do
+                _CLEAN_PREVIEW_WORKER_PIDS+=("${entry%%:*}")
+            done
+        fi
+    done
+
+    stop_clean_preview_workers
+    return "$run_rc"
+}
+
 perform_cleanup() {
     if [[ -n "$EXTERNAL_VOLUME_TARGET" ]]; then
         total_items=0
@@ -1751,118 +2132,42 @@ perform_cleanup() {
             _run_cleanup_step --required \
                 clean_external_volume_target "$EXTERNAL_VOLUME_TARGET" || return $?
             end_section
-        else
-            start_project_cache_prefetch
-
-            # ===== 1. System =====
-            if [[ "$SYSTEM_CLEAN" == "true" ]]; then
-                start_section "System"
-                _run_cleanup_step clean_deep_system || return $?
-                _run_cleanup_step clean_local_snapshots || return $?
-                end_section
-            fi
-
-            if [[ ${#WHITELIST_WARNINGS[@]} -gt 0 ]]; then
-                flush_idle_section_slot
-                echo ""
-                for warning in "${WHITELIST_WARNINGS[@]}"; do
-                    echo -e "  ${GRAY}${ICON_WARNING}${NC} Whitelist: $warning"
-                done
-            fi
-
-            # ===== 2. User essentials =====
-            start_section "User essentials"
-            _run_cleanup_step clean_user_essentials || return $?
-            _run_cleanup_step clean_finder_metadata || return $?
-            end_section
-
-            # ===== 3. App caches (merged sandboxed and standard app caches) =====
-            start_section "App caches"
-            _run_cleanup_step clean_app_caches || return $?
-            end_section
-
-            # ===== 4. Browsers =====
-            start_section "Browsers"
-            _run_cleanup_step clean_browsers || return $?
-            end_section
-
-            # ===== 5. Cloud & Office =====
-            start_section "Cloud & Office"
-            local _perf_cloud_office_start
-            debug_timer_start _perf_cloud_office_start
-            local cloud_office_rc=0
-            _run_cleanup_step run_cloud_and_office_cleanup || cloud_office_rc=$?
-            debug_timer_end "cleanup step: run_cloud_and_office_cleanup" \
-                _perf_cloud_office_start
-            if [[ $cloud_office_rc -ne 0 ]]; then
-                if mole_rc_timeout_or_signal "$cloud_office_rc"; then
-                    _mole_record_clean_cancellation "$cloud_office_rc"
-                    return "$cloud_office_rc"
-                else
-                    log_warning "Cloud & Office cleanup failed with exit code $cloud_office_rc"
-                fi
-            fi
-            end_section
-
-            # ===== 6. Developer tools (merged CLI and GUI tooling) =====
-            start_section "Developer tools"
-            _run_cleanup_step clean_developer_tools || return $?
-            end_section
-
-            # ===== 7. Apps & utilities =====
-            start_section "Apps & utilities"
-            _run_cleanup_step clean_user_gui_applications || return $?
-            end_section
-
-            # ===== 8. Virtualization =====
-            start_section "Virtualization"
-            _run_cleanup_step clean_virtualization_tools || return $?
-            end_section
-
-            # ===== 9. Application Support =====
-            start_section "Application Support"
-            _run_cleanup_step clean_application_support_logs || return $?
-            end_section
-
-            # ===== 10. App leftovers =====
-            start_section "App leftovers"
-            _run_cleanup_step clean_orphaned_app_data || return $?
-            _run_cleanup_step clean_orphaned_system_services || return $?
-            # No stale-LaunchServices step here. An earlier note said
-            # `lsregister -u` fails with -10814 for an app that is already
-            # gone; on macOS 27.0.1 (2026-10-27) it exits 0 and the record
-            # leaves the dump, so only the product decision keeps this out.
-            # `mo optimize` no longer rebuilds LaunchServices either: the
-            # rebuild made a running VPN extension read as reinstalled.
-            _run_cleanup_step clean_orphaned_container_stubs || return $?
-            _run_cleanup_step show_user_launch_agent_hint_notice || return $?
-            end_section
-
-            # ===== 11. Apple Silicon =====
-            _run_cleanup_step clean_apple_silicon_caches || return $?
-
-            # ===== 12. Device backups & firmware =====
-            # iOS backups are reported once, in the Large files section; a second
-            # row here used a different size formatter and confused users.
-            start_section "Device backups & firmware"
-            _run_cleanup_step clean_cached_device_firmware || return $?
-            end_section
-
-            # ===== 13. Time Machine =====
-            start_section "Time Machine"
-            _run_cleanup_step clean_time_machine_failed_backups || return $?
-            end_section
-
-            # ===== 14. Large files =====
-            start_section "Large files"
-            _run_cleanup_step check_large_file_candidates || return $?
-            end_section
-
-            # ===== 15. Project artifacts =====
-            start_section "Project artifacts"
-            _run_cleanup_step show_project_artifact_hint_notice || return $?
-            end_section
+            return 0
         fi
+
+        local -a units=()
+        [[ "$SYSTEM_CLEAN" == "true" ]] && units+=(_clean_unit_system)
+        [[ ${#WHITELIST_WARNINGS[@]} -gt 0 ]] && units+=(_clean_unit_whitelist_warnings)
+        units+=(
+            _clean_unit_user_essentials
+            _clean_unit_app_caches
+            _clean_unit_browsers
+            _clean_unit_cloud_office
+            _clean_unit_developer_tools
+            _clean_unit_apps_utilities
+            _clean_unit_virtualization
+            _clean_unit_application_support
+            _clean_unit_app_leftovers
+            _clean_unit_device_firmware
+            _clean_unit_time_machine
+            _clean_unit_large_files
+            _clean_unit_project_artifacts
+        )
+
+        local preview_jobs
+        preview_jobs=$(clean_preview_parallel_jobs)
+        if [[ "$preview_jobs" -gt 1 ]]; then
+            local parallel_rc=0
+            run_clean_units_parallel "$preview_jobs" "${units[@]}" || parallel_rc=$?
+            # 75: the parallel runner could not start, so nothing ran yet.
+            [[ $parallel_rc -eq 75 ]] || return "$parallel_rc"
+        fi
+
+        start_project_cache_prefetch
+        local unit
+        for unit in "${units[@]}"; do
+            "$unit" || return $?
+        done
     }
     run_clean_sections || cleanup_cancel_rc=$?
     stop_project_cache_prefetch
