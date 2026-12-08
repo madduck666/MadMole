@@ -144,6 +144,23 @@ guard let window else {
         let windows = (attribute(axApp, kAXWindowsAttribute) as? [AXUIElement])?.count ?? -1
         print("  the app is still running; accessibility windows: \(windows)")
         dumpTree(axApp)
+        // A main thread that never answers is busy or blocked; show where.
+        let sampler = Process()
+        sampler.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+        sampler.arguments = [String(app.processIdentifier), "3", "-mayDie"]
+        let pipe = Pipe()
+        sampler.standardOutput = pipe
+        sampler.standardError = pipe
+        if (try? sampler.run()) != nil {
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            sampler.waitUntilExit()
+            let text = String(decoding: data, as: UTF8.self)
+            if let start = text.range(of: "Call graph:") {
+                print(text[start.lowerBound...].prefix(12000))
+            } else {
+                print(text.prefix(4000))
+            }
+        }
     } else {
         print("  the app exited: status \(app.terminationStatus), reason \(app.terminationReason == .uncaughtSignal ? "signal" : "exit")")
     }
