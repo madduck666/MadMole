@@ -38,6 +38,18 @@ final class CleanStore {
         Engine.logDirectory.appendingPathComponent("mole_debug_session.log")
     }
     private(set) var systemPreviewIncluded = false
+
+    /// How many sections the engine scans at once. The preview it writes is
+    /// the one a sequential scan writes; only the wait is shorter.
+    static let previewJobs = 4
+
+    /// Live progress of a parallel scan: sections whose scan is running now,
+    /// how many have finished, and the preview of the sections joined so far.
+    private(set) var runningSections: [String] = []
+    private(set) var sectionsFinished = 0
+    private(set) var sectionsTotal = 0
+    private(set) var livePreview: CleanPreview?
+    private var liveDone = 0
     var console: ConsoleLog?
     private var task: Task<Void, Never>?
 
@@ -57,12 +69,21 @@ final class CleanStore {
         startedAt = started
         lastActivity = started
         systemPreviewIncluded = false
+        runningSections = []
+        sectionsFinished = 0
+        sectionsTotal = 0
+        livePreview = nil
+        liveDone = 0
         console?.append("mo " + arguments.joined(separator: " "), source: "clean")
         let consoleSink = console?.sink(source: "clean")
+        var environment = Engine.environment(terminal: false)
+        environment["MOLE_CLEAN_PREVIEW_JOBS"] = String(Self.previewJobs)
         task = Task {
             do {
-                let result = try await CommandRunner.mole(arguments) { line in
-                    consoleSink?(line)
+                let result = try await CommandRunner.run(Engine.mole, arguments, environment: environment) { line in
+                    if !line.hasPrefix(PreviewProgress.prefix) {
+                        consoleSink?(line)
+                    }
                     Task { @MainActor in self.noteLine(line) }
                 }
                 self.finish(result: result, startedAt: started)
@@ -123,6 +144,10 @@ final class CleanStore {
     }
 
     private func noteLine(_ line: String) {
+        if let progress = PreviewProgress.parse(line) {
+            apply(progress)
+            return
+        }
         let text = TextUtils.stripANSI(line).trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         lastActivity = Date()
@@ -130,6 +155,38 @@ final class CleanStore {
         lastLine = text
         if text.contains("system preview included") {
             systemPreviewIncluded = true
+        }
+    }
+
+    private func apply(_ progress: PreviewProgress) {
+        guard isScanning else { return }
+        lastActivity = Date()
+        switch progress {
+        case let .started(section, _, total):
+            sectionsTotal = total
+            if !runningSections.contains(section) { runningSections.append(section) }
+        case let .ended(section):
+            runningSections.removeAll { $0 == section }
+            sectionsFinished += 1
+        case let .joined(_, done, total, partialList):
+            sectionsTotal = total
+            loadLivePreview(partialList, done: done)
+        }
+    }
+
+    /// Reads the engine's partial list off the main thread; an older list
+    /// that arrives late never replaces a newer one.
+    private func loadLivePreview(_ path: String, done: Int) {
+        guard !path.isEmpty else { return }
+        let url = URL(fileURLWithPath: path)
+        Task.detached(priority: .utility) { [weak self] in
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+            let parsed = CleanPreview.parse(text)
+            await MainActor.run {
+                guard let self, self.isScanning, done >= self.liveDone else { return }
+                self.liveDone = done
+                self.livePreview = parsed
+            }
         }
     }
 

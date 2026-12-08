@@ -244,6 +244,18 @@ final class AppModel {
         }
     }
 
+    /// Starts the read-only clean preview once at launch, so Smart Clean has
+    /// its result ready and the dashboard can say how much space is free to
+    /// claim. Only with Full Disk Access: without it macOS asks about other
+    /// apps' folders, and a question nobody started would hold the scan up.
+    /// Skipped when a launch option picks the page (CI screenshots).
+    func startBackgroundScan() {
+        guard ProcessInfo.processInfo.environment["MADMOLE_START_PAGE"] == nil,
+              Permissions.fullDiskAccess == .granted,
+              case .idle = clean.phase else { return }
+        clean.scan()
+    }
+
     /// Opens "Move to an external disk" with `path` already chosen.
     func startMove(path: String) {
         move.choose(source: URL(fileURLWithPath: path))

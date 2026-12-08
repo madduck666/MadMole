@@ -63,6 +63,8 @@ struct CleanView: View {
                     .buttonStyle(GradientButtonStyle(tint: Page.clean.tint))
                     .keyboardShortcut(.defaultAction)
                 }
+            case .scanning where store.sectionsTotal > 0:
+                liveScan
             case .scanning:
                 WorkingPanel(title: "Temizlenebilir dosyalar aranıyor…", detail: store.lastLine,
                              tint: Page.clean.tint, startedAt: store.startedAt,
@@ -98,6 +100,88 @@ struct CleanView: View {
             Button("Vazgeç", role: .cancel) {}
         } message: {
             Text("Temizlik terminal penceresinde çalışır. Sistem önbellekleri için yönetici izni isteyebilir; isterseniz Boşluk tuşuyla bu adımı atlayabilirsiniz.")
+        }
+    }
+
+    // MARK: Live scan
+
+    /// A parallel scan: overall progress, the sections scanning right now,
+    /// and the categories found so far, which fill in as sections finish.
+    private var liveScan: some View {
+        let live = store.livePreview
+        let sections = live?.sections ?? []
+        let fraction = Double(store.sectionsFinished) / Double(max(store.sectionsTotal, 1))
+        return VStack(spacing: 0) {
+            Card(padding: 18) {
+                HStack(spacing: 22) {
+                    ScanRing(fraction: fraction, tint: Page.clean.tint)
+                        .frame(width: 84, height: 84)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Bulunan alan")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Text(TextUtils.formatBytes(live?.totalBytes ?? 0))
+                            .font(.system(size: 38, weight: .heavy, design: .rounded))
+                            .foregroundStyle(LinearGradient(colors: [Page.clean.tint, Theme.blue], startPoint: .leading, endPoint: .trailing))
+                            .contentTransition(.numericText())
+                            .animation(.easeOut(duration: 0.4), value: live?.totalBytes ?? 0)
+                        HStack(spacing: 6) {
+                            Text("\(store.sectionsFinished)/\(store.sectionsTotal) bölüm tarandı")
+                            if let startedAt = store.startedAt {
+                                Text("·")
+                                TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                                    Text("\(Int(context.date.timeIntervalSince(startedAt))) sn")
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        if !store.runningSections.isEmpty {
+                            Text("Şu an taranıyor: " + store.runningSections.map(CleanSectionStyle.title(for:)).joined(separator: ", "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer()
+                    Button("Vazgeç", role: .cancel) { store.cancel() }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
+
+            if let lastActivity = store.lastActivity {
+                TimelineView(.periodic(from: lastActivity, by: 5)) { context in
+                    let quiet = context.date.timeIntervalSince(lastActivity)
+                    if quiet >= WorkingPanel.quietLimit {
+                        QuietScanHint(seconds: Int(quiet), onRestartVerbose: {
+                            store.cancel()
+                            store.scan(verbose: true)
+                        })
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 12)
+                    }
+                }
+            }
+
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(sections) { section in
+                        sectionCard(section, maxBytes: sections.map(\.countedBytes).max() ?? 1)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    if sections.isEmpty {
+                        Text("Bulunanlar, her bölümün taraması bittikçe burada belirecek.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 30)
+                    }
+                }
+                .animation(.easeOut(duration: 0.3), value: sections.map(\.id))
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
+            }
         }
     }
 
@@ -388,3 +472,29 @@ struct CleanSectionStyle {
         return CleanSectionStyle(symbol: "folder.fill", tint: Theme.teal)
     }
 }
+
+/// Progress ring of a parallel scan, with the percentage in the middle.
+private struct ScanRing: View {
+    let fraction: Double
+    let tint: Color
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(tint.opacity(0.14), lineWidth: 9)
+            Circle()
+                .trim(from: 0, to: max(0.02, min(fraction, 1)))
+                .stroke(
+                    AngularGradient(colors: [tint, Theme.blue, tint], center: .center),
+                    style: StrokeStyle(lineWidth: 9, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.easeOut(duration: 0.5), value: fraction)
+            Text("%\(Int((min(fraction, 1) * 100).rounded()))")
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+    }
+}
+

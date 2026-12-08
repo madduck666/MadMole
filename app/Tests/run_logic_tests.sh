@@ -19,6 +19,7 @@ swiftc -O -o "$OUT_DIR/logic_tests" \
     "$SRC/Leftovers.swift" \
     "$SRC/CommandRunner.swift" \
     "$SRC/Engine.swift" \
-    "$SRC/TextUtils.swift"
+    "$SRC/TextUtils.swift" \
+    "$SRC/CleanPreview.swift"
 
 "$OUT_DIR/logic_tests" "$ROOT_DIR"

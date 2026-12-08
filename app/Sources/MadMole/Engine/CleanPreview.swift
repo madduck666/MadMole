@@ -96,3 +96,36 @@ struct CleanPreview {
         return Item(path: path, sizeBytes: size, itemCount: count, coveredBy: coveredBy)
     }
 }
+
+/// A progress line `mole clean --dry-run` prints when MadMole asks for a
+/// parallel preview (MOLE_CLEAN_PREVIEW_JOBS). Sections scan at the same time;
+/// a section *ends* when its own scan finishes and is *done* once every
+/// section before it is done too, and then its rows are in the partial list.
+enum PreviewProgress: Equatable {
+    case started(section: String, number: Int, total: Int)
+    case ended(section: String)
+    case joined(section: String, done: Int, total: Int, partialList: String)
+
+    static let prefix = "@@mole-preview\t"
+
+    static func parse(_ line: String) -> PreviewProgress? {
+        guard line.hasPrefix(prefix) else { return nil }
+        let fields = line.dropFirst(prefix.count)
+            .split(separator: "\t", omittingEmptySubsequences: false)
+            .map { String($0).trimmingCharacters(in: .newlines) }
+        guard let kind = fields.first, fields.count >= 2, !fields[1].isEmpty else { return nil }
+        switch kind {
+        case "start":
+            guard fields.count >= 4, let number = Int(fields[2]), let total = Int(fields[3]) else { return nil }
+            return .started(section: fields[1], number: number, total: total)
+        case "end":
+            return .ended(section: fields[1])
+        case "done":
+            guard fields.count >= 5, let done = Int(fields[2]), let total = Int(fields[3]) else { return nil }
+            return .joined(section: fields[1], done: done, total: total, partialList: fields[4])
+        default:
+            return nil
+        }
+    }
+}
+

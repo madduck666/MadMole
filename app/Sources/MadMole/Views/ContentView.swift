@@ -46,7 +46,10 @@ struct ContentView: View {
         )) {
             UpdateSheet()
         }
-        .task { model.updates.checkAtLaunch() }
+        .task {
+            model.updates.checkAtLaunch()
+            model.startBackgroundScan()
+        }
         .onChange(of: appearance, initial: true) { _, value in
             NSApp.appearance = (AppearanceMode(rawValue: value) ?? .system).nsAppearance
         }

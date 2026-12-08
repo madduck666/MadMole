@@ -365,5 +365,35 @@ await test("Sparkle leftover names in any language") {
     expect(!LeftoverScanner.isSparkleLeftoverName("(Untitled)"), "no Sparkle")
 }
 
+// MARK: - Scan progress
+
+await test("parallel scan progress lines parse") {
+    expect(PreviewProgress.parse("@@mole-preview\tstart\tApp caches\t3\t13") == .started(section: "App caches", number: 3, total: 13), "start")
+    expect(PreviewProgress.parse("@@mole-preview\tend\tCloud & Office") == .ended(section: "Cloud & Office"), "end")
+    expect(PreviewProgress.parse("@@mole-preview\tdone\tBrowsers\t5\t13\t/Users/a b/.cache/mole/tmp/x/preview.txt")
+        == .joined(section: "Browsers", done: 5, total: 13, partialList: "/Users/a b/.cache/mole/tmp/x/preview.txt"), "done")
+    expect(PreviewProgress.parse("➤ App caches") == nil, "an ordinary line")
+    expect(PreviewProgress.parse("@@mole-preview\tstart\tApp caches") == nil, "start without numbers")
+    expect(PreviewProgress.parse("@@mole-preview\tdone\tBrowsers\tfive\t13\t/x") == nil, "done without numbers")
+    expect(PreviewProgress.parse("@@mole-preview\tsomething\tx") == nil, "unknown kind")
+}
+
+await test("a partial list parses like the final one") {
+    let text = """
+    # Mole Cleanup Preview - 2026-12-08 10:00:00
+
+    === User essentials ===
+    /Users/a/Library/Caches/shared  # 410KB, 4 items
+    /Users/a/Library/Caches/early  # 102KB
+
+    === App caches ===
+    /Users/a/Library/Caches/shared/child  # 51KB, counted under /Users/a/Library/Caches/shared
+    """
+    let preview = CleanPreview.parse(text)
+    expect(preview.sections.map(\.name) == ["User essentials", "App caches"], "\(preview.sections.map(\.name))")
+    expect(preview.totalItems == 5, "items \(preview.totalItems)")
+    expect(preview.sections[1].countedBytes == 0, "the child counts under its parent")
+}
+
 print(failures == 0 ? "\nAll logic tests passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

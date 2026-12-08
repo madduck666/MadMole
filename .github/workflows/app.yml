@@ -61,8 +61,11 @@ jobs:
       - name: Analyze trash mode tests
         run: go test ./cmd/analyze -run 'TrashMode|ParseArgs'
 
-      - name: App logic tests (external-disk move, app data, leftovers)
+      - name: App logic tests (external-disk move, app data, leftovers, scan progress)
         run: app/Tests/run_logic_tests.sh
+
+      - name: Parallel clean preview matches the sequential one
+        run: app/Tests/preview_parity.sh
 
       - name: Load the signing certificate
         id: signing

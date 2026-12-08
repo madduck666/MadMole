@@ -251,6 +251,7 @@ private struct HealthCard: View {
                 .controlSize(.large)
                 Spacer(minLength: 0)
             }
+            CleanEstimate(store: model.clean)
         }
     }
 
@@ -261,6 +262,51 @@ private struct HealthCard: View {
         case 40..<60: return "Dikkat gerekiyor"
         default: return "Bakım zamanı"
         }
+    }
+}
+
+/// One line under the health score: what the last clean preview found, or
+/// how far the running one is.
+private struct CleanEstimate: View {
+    @Environment(AppModel.self) private var model
+    let store: CleanStore
+
+    var body: some View {
+        if store.isScanning {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(scanningText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        } else if let preview = store.preview, !preview.sections.isEmpty {
+            Button {
+                model.page = .clean
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(Page.clean.tint)
+                    Text("\(TextUtils.formatBytes(preview.totalBytes))\(preview.hasUnknownSizes ? "+" : "") açılabilir")
+                        .font(.callout.weight(.semibold))
+                    if let scanned = store.lastScan {
+                        Text("· " + scanned.formatted(date: .omitted, time: .shortened) + " taraması")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var scanningText: String {
+        let found = store.livePreview.map { " · " + TextUtils.formatBytes($0.totalBytes) + " bulundu" } ?? ""
+        guard store.sectionsTotal > 0 else { return "Temizlenebilir alan hesaplanıyor…" }
+        return "Temizlenebilir alan hesaplanıyor: \(store.sectionsFinished)/\(store.sectionsTotal) bölüm" + found
     }
 }
 

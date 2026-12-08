@@ -23,7 +23,7 @@ sekmesinden **App** iş akışını `publish_screenshots` seçeneğiyle elle
 | Ekran | Ne yapar | Motor komutu |
 | --- | --- | --- |
 | Genel Bakış | Sağlık puanı, CPU, bellek, disk, ağ, pil, ısı ve en çok kaynak kullanan süreçler, canlı | `status-go --watch` |
-| Akıllı Temizlik | Önce hiçbir şey silmeden tarar, kategorilere göre açılabilecek alanı gösterir, sonra temizler | `mo clean --dry-run`, `mo clean` |
+| Akıllı Temizlik | Önce hiçbir şey silmeden tarar; bölümleri aynı anda (4 işçi) tarar, bulunanlar bölüm bölüm ekrana gelir, sonra temizler. Uygulama açılışta (Tam Disk Erişimi varsa) bu taramayı arka planda bir kez yapar ve sonucu Genel Bakış'ta gösterir | `mo clean --dry-run` (`MOLE_CLEAN_PREVIEW_JOBS=4`), `mo clean` |
 | Uygulama Kaldırıcı | Yüklü uygulamaları ikonlarıyla listeler; her uygulamanın program boyutunu ve kaydettiği verinin boyutunu ayrı sütunlarda gösterir; seçtiklerinizi artıklarıyla kaldırır | `mo uninstall --list`, `find_app_files`, `mo uninstall …` |
 | Sahipsiz Artıklar | Uygulaması artık yüklü olmayan veri klasörlerini, programı kalmamış açılış kayıtlarını, yarım kalmış kurulumları ve Sparkle güncelleme artıklarını önerir; yalnızca seçtiklerinizi Çöp'e taşır | `scan_installed_apps`, `is_bundle_orphaned`, `mole_delete` |
 | Disk Analizi | Klasörleri boyuta göre sıralar, halka grafikle gösterir, içine girer, Finder'da gösterir, Çöp'e taşır | `analyze-go --json`, `analyze-go --trash` |
