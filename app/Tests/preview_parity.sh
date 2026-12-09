@@ -45,13 +45,14 @@ run_preview() {
     echo "$name: exit $rc, $(perl -e "printf '%.1f', $ended - $started") s"
     local list="$home/.config/mole/clean-list.txt"
     if [[ -f "$list" ]]; then
-        # npm writes a debug log named after the moment the scan asked it for
-        # its cache folder; both runs list it, under different timestamps.
+        # The scan itself makes npm write a debug log under ~/.npm/_logs, and
+        # whether the npm logs step sees it depends on when another section
+        # ran npm, so those rows and the item count they join are left out.
         # Rows outside the fixture home (the runner's own clang module cache)
         # change size while the runner works, so only their paths compare,
         # and so does the total they are part of.
-        grep -v -e '^# Mole Cleanup Preview - ' -e '^# Potential cleanup:' "$list" | sed -e "s|$home|~|g" \
-            -e 's|/_logs/[0-9TZ_:.-]*-debug-[0-9]*\.log|/_logs/<time>-debug.log|' \
+        grep -v -e '^# Mole Cleanup Preview - ' -e '^# Potential cleanup:' -e '^# Items:' \
+            -e '/\.npm/_logs/' "$list" | sed -e "s|$home|~|g" \
             -e 's|^\(/.*\)  # .*$|\1|' > "$WORK/$name.list"
     else
         : > "$WORK/$name.list"
