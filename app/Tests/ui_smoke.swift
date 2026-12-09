@@ -189,6 +189,21 @@ for (index, title) in pages.enumerated() {
         AXUIElementPerformAction(row, "AXScrollToVisible" as CFString)
         usleep(400_000)
     }
+    // A row under the settings footer at the bottom of the sidebar still
+    // reports a frame, but a click there lands on the footer: scroll the
+    // sidebar down with the wheel, as a user would, and measure again.
+    if let row = sidebarRow(in: window, titled: title), let rowRect = frame(row),
+       let windowRect = frame(window), rowRect.maxY > windowRect.maxY - 120 {
+        let point = CGPoint(x: rowRect.midX, y: windowRect.midY)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        for _ in 0..<5 {
+            CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -5, wheel2: 0, wheel3: 0)?
+                .post(tap: .cghidEventTap)
+            usleep(80_000)
+        }
+        usleep(500_000)
+    }
     guard let row = sidebarRow(in: window, titled: title), let rect = frame(row) else {
         failures.append("\(title): no sidebar row")
         print("FAIL \(title): no sidebar row")
@@ -202,7 +217,7 @@ for (index, title) in pages.enumerated() {
         print("PASS \(title) (selected=\(selected))")
     } else {
         failures.append("\(title): page did not open")
-        print("FAIL \(title): page did not open (title texts=\(count), selected=\(selected))")
+        print("FAIL \(title): page did not open (title texts=\(count), selected=\(selected), row=\(rect), window=\(frame(window).map { "\($0)" } ?? "?"))")
     }
     if let shotDirectory {
         screenshot("\(shotDirectory)/ui-\(index + 1).png")
