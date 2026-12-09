@@ -183,6 +183,12 @@ sleep(3)
 var failures: [String] = []
 for (index, title) in pages.enumerated() {
     NSRunningApplication(processIdentifier: app.processIdentifier)?.activate(options: [])
+    // The sidebar scrolls: a row below its visible part (the last ones on a
+    // small screen) is brought into view first, as a user would scroll to it.
+    if let row = sidebarRow(in: window, titled: title) {
+        AXUIElementPerformAction(row, "AXScrollToVisible" as CFString)
+        usleep(400_000)
+    }
     guard let row = sidebarRow(in: window, titled: title), let rect = frame(row) else {
         failures.append("\(title): no sidebar row")
         print("FAIL \(title): no sidebar row")
