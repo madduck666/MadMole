@@ -192,17 +192,23 @@ for (index, title) in pages.enumerated() {
     // A row under the settings footer at the bottom of the sidebar still
     // reports a frame, but a click there lands on the footer: scroll the
     // sidebar down with the wheel, as a user would, and measure again.
-    if let row = sidebarRow(in: window, titled: title), let rowRect = frame(row),
-       let windowRect = frame(window), rowRect.maxY > windowRect.maxY - 120 {
-        let point = CGPoint(x: rowRect.midX, y: windowRect.midY)
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-        for _ in 0..<5 {
-            CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -5, wheel2: 0, wheel3: 0)?
+    // The same goes for a row under the app name at the top, once the list
+    // has scrolled down: scroll toward whichever edge hides the row.
+    if let row = sidebarRow(in: window, titled: title), let rowRect = frame(row), let windowRect = frame(window) {
+        var wheel: Int32 = 0
+        if rowRect.maxY > windowRect.maxY - 120 { wheel = -5 }
+        if rowRect.minY < windowRect.minY + 110 { wheel = 5 }
+        if wheel != 0 {
+            let point = CGPoint(x: rowRect.midX, y: windowRect.midY)
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
                 .post(tap: .cghidEventTap)
-            usleep(80_000)
+            for _ in 0..<5 {
+                CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: wheel, wheel2: 0, wheel3: 0)?
+                    .post(tap: .cghidEventTap)
+                usleep(80_000)
+            }
+            usleep(500_000)
         }
-        usleep(500_000)
     }
     guard let row = sidebarRow(in: window, titled: title), let rect = frame(row) else {
         failures.append("\(title): no sidebar row")
